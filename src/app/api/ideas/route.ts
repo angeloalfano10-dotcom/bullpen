@@ -8,6 +8,8 @@ const body = z.object({
   town: z.string().trim().min(1).max(80),
   country: z.string().trim().min(1).max(80),
   interest: z.string().trim().max(200).default(""),
+  /** Names this person has already been shown. */
+  avoid: z.array(z.string().max(60)).max(60).default([]),
 });
 
 export const POST = withUser(async (req) => {

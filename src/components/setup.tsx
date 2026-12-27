@@ -11,6 +11,15 @@ import { enter } from "./fx";
 import { ThemeToggle } from "./theme";
 
 const SAVED = "bullpen-ideas";
+const SEEN = "bullpen-seen";
+
+const seen = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN) || "[]");
+  } catch {
+    return [];
+  }
+};
 
 export function Setup() {
   const { setState } = useApp();
@@ -35,7 +44,8 @@ export function Setup() {
     setBusy("write");
     setError("");
     try {
-      const result = await request<{ ideas: Idea[] }>("/api/ideas", { town, country, interest });
+      const result = await request<{ ideas: Idea[] }>("/api/ideas", { town, country, interest, avoid: seen() });
+      localStorage.setItem(SEEN, JSON.stringify([...seen(), ...result.ideas.map((i) => i.name.slice(0, 60))].slice(-60)));
       setIdeas(result.ideas);
       setOpen("");
       sessionStorage.setItem(SAVED, JSON.stringify({ town, country, interest, ideas: result.ideas }));
