@@ -52,13 +52,13 @@ export function Setup() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 md:py-20">
-      <motion.p {...enter()} className="font-display title text-3xl">Bullpen</motion.p>
+      <motion.p {...enter()} className="font-display text-3xl">Bullpen</motion.p>
       <h1 className="mt-8 text-5xl leading-[1.05] md:text-7xl">
         {ideas ? (
-          <span className="title">Pick your venture</span>
+          "Three ideas for you"
         ) : (
           HEADLINE.map((word, i) => (
-            <motion.span key={word} className={`mr-[0.25em] inline-block ${i > 2 ? "text-gold" : ""}`} initial={{ opacity: 0, y: 40, rotateX: -70, filter: "blur(12px)" }} animate={{ opacity: 1, y: 0, rotateX: 0, filter: "blur(0px)" }} transition={{ ...spring, delay: 0.15 + i * 0.09 }}>
+            <motion.span key={word} className="mr-[0.22em] inline-block" initial={{ opacity: 0, y: 28, filter: "blur(8px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ ...spring, delay: 0.15 + i * 0.09 }}>
               {word}
             </motion.span>
           ))
@@ -73,15 +73,15 @@ export function Setup() {
         {ideas ? (
           <motion.div key="ideas" className="mt-10 space-y-4" exit={{ opacity: 0, y: -16 }}>
             {ideas.map((idea, i) => (
-              <motion.article key={idea.name} {...enter(i * 2)} whileHover={{ scale: 1.015 }} className="card p-6">
+              <motion.article key={idea.name} {...enter(i * 2)} className="card p-6">
                 <div className="flex items-baseline justify-between gap-4">
                   <h2 className="text-3xl">{idea.name}</h2>
-                  <span className="shrink-0 rounded-full bg-mint-soft px-3 py-1 text-sm font-medium text-mint">{idea.price}</span>
+                  <span className="shrink-0 text-sm text-muted">{idea.price}</span>
                 </div>
                 <p className="mt-2">{idea.pitch}</p>
                 <dl className="mt-3 space-y-1 text-sm text-muted">
-                  <div><dt className="inline font-medium text-gold">Why here: </dt><dd className="inline">{idea.why}</dd></div>
-                  <div><dt className="inline font-medium text-gold">First week: </dt><dd className="inline">{idea.firstWeek}</dd></div>
+                  <div><dt className="inline font-medium text-ink">Why here: </dt><dd className="inline">{idea.why}</dd></div>
+                  <div><dt className="inline font-medium text-ink">First week: </dt><dd className="inline">{idea.firstWeek}</dd></div>
                 </dl>
                 <button className="btn mt-5" disabled={busy} onClick={() => choose(idea)}>Start this one <ArrowRight className="h-4 w-4" /></button>
               </motion.article>
@@ -90,10 +90,10 @@ export function Setup() {
           </motion.div>
         ) : (
           <motion.form key="form" {...enter(11)} exit={{ opacity: 0, y: -16 }} onSubmit={submit} className={`card mt-10 space-y-5 p-6 md:p-8 ${busy ? "halo" : ""}`}>
-            <div className="grid grid-cols-2 gap-1 rounded-full border border-line bg-black/30 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-md border border-line bg-night p-1">
               {([["find", "Find me an idea"], ["own", "I have a business"]] as const).map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`relative cursor-pointer rounded-full py-2.5 text-sm font-medium ${mode === value ? "text-[#191105]" : "text-muted"}`}>
-                  {mode === value && <motion.span layoutId="mode" transition={spring} className="absolute inset-0 rounded-full bg-gradient-to-br from-[#f6dca6] to-[#c4924a]" />}
+                <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`relative cursor-pointer rounded py-2 text-sm font-medium ${mode === value ? "text-night" : "text-muted"}`}>
+                  {mode === value && <motion.span layoutId="mode" transition={spring} className="absolute inset-0 rounded bg-ink" />}
                   <span className="relative">{label}</span>
                 </button>
               ))}

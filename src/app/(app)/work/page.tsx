@@ -12,7 +12,7 @@ export default function Work() {
 
   return (
     <>
-      <h1 className="title text-5xl">Work</h1>
+      <h1 className="text-5xl">Work</h1>
       <p className="mt-2 text-muted">Everything your team has written for you.</p>
       <div className="mt-8 space-y-3">
         {state.tasks.map((task, i) => <TaskCard key={`${task.id}${target}`} task={task} startOpen={task.id === target} index={i} />)}

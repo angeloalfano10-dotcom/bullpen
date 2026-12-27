@@ -46,9 +46,9 @@ export default function Website() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="title text-5xl">Website</h1>
+          <h1 className="text-5xl">Website</h1>
           <p className="mt-2 text-muted">
-            {saved.published ? <>Live at <a className="text-gold underline" href={`/s/${saved.slug}`} target="_blank" rel="noreferrer">/s/{saved.slug}</a></> : "Only you can see this until you publish."}
+            {saved.published ? <>Live at <a className="text-ink underline" href={`/s/${saved.slug}`} target="_blank" rel="noreferrer">/s/{saved.slug}</a></> : "Only you can see this until you publish."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -80,8 +80,8 @@ export default function Website() {
             {input("button", "Button text")}
           </div>
         </div>
-        <div className="card self-start overflow-hidden shadow-[0_40px_90px_-40px_rgba(226,185,111,0.45)] lg:sticky lg:top-8" aria-label="Preview">
-          <p className="flex items-center gap-1.5 border-b border-line bg-black/40 px-4 py-2.5 text-xs text-muted"><i className="h-2.5 w-2.5 rounded-full bg-[#ff6b5f]" /><i className="h-2.5 w-2.5 rounded-full bg-[#ffc24b]" /><i className="h-2.5 w-2.5 rounded-full bg-[#3fd37b]" /><span className="ml-3 truncate">/s/{saved.slug}</span></p>
+        <div className="card self-start overflow-hidden lg:sticky lg:top-8" aria-label="Preview">
+          <p className="flex items-center gap-1.5 border-b border-line bg-night px-4 py-2.5 text-xs text-muted"><span className="truncate">/s/{saved.slug}</span></p>
           <PageView page={page} />
         </div>
       </div>

@@ -16,7 +16,7 @@ function inline(text: string): React.ReactNode[] {
     const url = link?.[2] ?? (/^https?:\/\//.test(part) ? part : null);
     if (url) {
       return (
-        <a key={i} href={url} target="_blank" rel="noreferrer" className="break-all text-gold underline">
+        <a key={i} href={url} target="_blank" rel="noreferrer" className="break-all text-ink underline">
           {link?.[1] ?? part}
         </a>
       );
@@ -79,7 +79,7 @@ export function Markdown({ text }: { text: string }) {
       );
     } else if (/^#{1,6}\s/.test(line)) {
       blocks.push(
-        <p key={key} className="pt-1 font-semibold text-gold">
+        <p key={key} className="pt-1 font-semibold text-ink">
           {inline(line.replace(/^#+\s/, ""))}
         </p>
       );

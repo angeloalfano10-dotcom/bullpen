@@ -10,8 +10,6 @@ import { TaskCard } from "@/components/task-card";
 import type { AgentId } from "@/lib/state";
 import { agent, TEAM } from "@/lib/team";
 
-const TINT: Record<AgentId, string> = { elena: "#e2b96f", marcus: "#8fb0ff", sam: "#c9a0ff", maya: "#6fe0a8" };
-
 export default function Team() {
   const { state, reload } = useApp();
   const [who, setWho] = React.useState<AgentId>("elena");
@@ -67,13 +65,9 @@ export default function Team() {
       <h1 className="sr-only">Team</h1>
       <div className="grid grid-cols-4 gap-2 md:gap-3" role="tablist">
         {TEAM.map((a, i) => (
-          <motion.button key={a.id} {...enter(i)} whileHover={{ y: -4 }} whileTap={{ scale: 0.96 }} role="tab" aria-selected={who === a.id} onClick={() => setWho(a.id)} className="card cursor-pointer px-1 py-3 text-center">
-            {who === a.id && <motion.span layoutId="who" transition={spring} className="absolute inset-0 rounded-[inherit] border" style={{ borderColor: TINT[a.id], boxShadow: `0 0 34px -10px ${TINT[a.id]}, inset 0 0 30px -18px ${TINT[a.id]}` }} />}
-            <span className="relative mx-auto flex h-11 w-11 items-center justify-center">
-              {who === a.id && <motion.span className="absolute inset-0 rounded-full" style={{ background: TINT[a.id] }} animate={{ scale: [1, 1.5], opacity: [0.45, 0] }} transition={{ duration: live ? 0.9 : 2.4, repeat: Infinity }} />}
-              <span className="font-display relative flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#0b0b0f]" style={{ background: `radial-gradient(circle at 30% 25%, #fff, ${TINT[a.id]} 55%, ${TINT[a.id]}88)` }}>{a.name[0]}</span>
-            </span>
-            <span className="font-display relative mt-1.5 block text-lg">{a.name}</span>
+          <motion.button key={a.id} {...enter(i)} whileTap={{ scale: 0.98 }} role="tab" aria-selected={who === a.id} onClick={() => setWho(a.id)} className="card cursor-pointer px-1 py-3 text-center">
+            {who === a.id && <motion.span layoutId="who" transition={spring} className="absolute inset-0 rounded-[inherit] border border-ink" />}
+            <span className={`font-display relative block text-xl ${who === a.id ? "text-ink" : "text-muted"}`}>{a.name}</span>
             <span className="relative block text-xs text-muted">{a.role}</span>
           </motion.button>
         ))}
@@ -82,7 +76,7 @@ export default function Team() {
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
         {messages.length === 0 && !showLive && (
           <motion.div key={who} {...enter()} className="py-10 text-center">
-            <p className="font-display title text-4xl">Ask {me.name}</p>
+            <p className="font-display text-4xl">Ask {me.name}</p>
             <p className="mt-2 text-muted">{me.does}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               {me.starters.map((s, i) => <motion.button key={s} {...enter(i + 2)} className="btn btn-quiet" disabled={Boolean(live)} onClick={() => send(s)}>{s}</motion.button>)}
@@ -104,7 +98,7 @@ export default function Team() {
               <Bubble you text={live.you} />
               {live.reply ? <Bubble text={live.reply} /> : (
                 <div className="flex gap-1.5 self-start px-2 py-3" aria-label={`${me.name} is typing`}>
-                  {[0, 1, 2].map((i) => <motion.span key={i} className="h-2 w-2 rounded-full" style={{ background: TINT[who] }} animate={{ y: [0, -7, 0], opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.12 }} />)}
+                  {[0, 1, 2].map((i) => <motion.span key={i} className="h-1.5 w-1.5 rounded-full bg-ink" animate={{ y: [0, -7, 0], opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.12 }} />)}
                 </div>
               )}
             </>
@@ -114,11 +108,11 @@ export default function Team() {
       </div>
 
       {error && <p className="bad mb-2" role="alert">{error}</p>}
-      <form className="card flex items-end gap-2 !rounded-full p-1.5 pl-4 focus-within:!border-gold" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
+      <form className="card flex items-end gap-2 p-1.5 pl-4 focus-within:!border-ink" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
         <textarea aria-label={`Message ${me.name}`} rows={1} value={draft} placeholder={`Message ${me.name}…`} className="max-h-32 flex-1 resize-none bg-transparent py-2.5 outline-none"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(draft); } }} />
-        <button className="btn h-11 w-11 !p-0" aria-label="Send" disabled={!draft.trim() || Boolean(live)}><ArrowUp className="h-5 w-5" /></button>
+        <button className="btn h-10 w-10 !p-0" aria-label="Send" disabled={!draft.trim() || Boolean(live)}><ArrowUp className="h-5 w-5" /></button>
       </form>
     </div>
   );
@@ -127,7 +121,7 @@ export default function Team() {
 function Bubble({ you = false, text }: { you?: boolean; text: string }) {
   return (
     <motion.div initial={{ opacity: 0, y: 14, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} style={{ originX: you ? 1 : 0, originY: 1 }}
-      className={`max-w-[85%] rounded-3xl px-5 py-3 leading-relaxed ${you ? "self-end rounded-br-md bg-gradient-to-br from-[#f6dca6] to-[#cf9f55] whitespace-pre-wrap text-[#191105]" : "card self-start !rounded-bl-md"}`}>
+      className={`max-w-[85%] rounded-lg px-4 py-3 leading-relaxed ${you ? "self-end whitespace-pre-wrap bg-ink text-night" : "card self-start"}`}>
       {you ? text : <Markdown text={text} />}
     </motion.div>
   );

@@ -103,7 +103,7 @@ function Frame({ children }: { children: React.ReactNode }) {
             <button className="btn mt-4" onClick={() => location.reload()}>Try again</button>
           </div>
         ) : (
-          <motion.p {...enter()} className="font-display title text-4xl">Bullpen</motion.p>
+          <motion.p {...enter()} className="font-display text-4xl">Bullpen</motion.p>
         )}
       </div>
     );
@@ -117,18 +117,18 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <Context.Provider value={value}>
       <div className="min-h-dvh md:flex">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-night/60 p-4 backdrop-blur-xl md:sticky md:top-0 md:flex md:h-dvh">
-          <p className="font-display title px-3 text-3xl">Bullpen</p>
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-night p-4 md:sticky md:top-0 md:flex md:h-dvh">
+          <p className="font-display px-3 text-3xl">Bullpen</p>
           <p className="mt-0.5 truncate px-3 text-sm text-muted">{state.business.name}</p>
           <nav className="mt-8 space-y-1">
             {NAV.map(({ href, label, icon: Icon }, i) => (
               <motion.div key={href} {...enter(i)}>
                 <Link href={href} aria-current={path === href ? "page" : undefined}
-                  className={`group relative flex items-center gap-3 rounded-full px-4 py-3 text-sm transition-colors ${path === href ? "text-[#191105]" : "text-muted hover:text-ink"}`}>
-                  {path === href && <motion.span layoutId="nav" transition={spring} className="absolute inset-0 rounded-full bg-gradient-to-br from-[#f6dca6] to-[#c4924a] shadow-[0_10px_30px_-10px_rgba(226,185,111,0.7)]" />}
-                  <Icon className="relative h-4 w-4 transition-transform duration-300 group-hover:-rotate-12 group-hover:scale-125" />
+                  className={`group relative flex items-center gap-3 rounded px-3 py-2.5 text-sm transition-colors ${path === href ? "text-ink" : "text-muted hover:text-ink"}`}>
+                  {path === href && <motion.span layoutId="nav" transition={spring} className="absolute inset-0 rounded border border-line bg-surface" />}
+                  <Icon className="relative h-4 w-4" />
                   <span className="relative flex-1 font-medium">{label}</span>
-                  {href === "/work" && ready > 0 && <span className="relative rounded-full bg-gold-soft px-2 text-xs text-gold">{ready}</span>}
+                  {href === "/work" && ready > 0 && <span className="relative text-xs text-muted">{ready}</span>}
                 </Link>
               </motion.div>
             ))}
@@ -137,7 +137,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="min-w-0 flex-1 pb-28 md:pb-0">
-          <div className="border-b border-line bg-night/60 px-4 py-3 backdrop-blur-xl md:hidden">
+          <div className="border-b border-line bg-night px-4 py-3 md:hidden">
             <Level stats={stats} />
           </div>
           <main className="mx-auto max-w-4xl px-4 py-6 md:px-10 md:py-12">
@@ -146,10 +146,10 @@ function Frame({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        <nav className="fixed inset-x-3 bottom-3 z-20 grid grid-cols-4 rounded-full border border-line bg-night/80 p-1 backdrop-blur-xl md:hidden">
+        <nav className="fixed inset-x-3 bottom-3 z-20 grid grid-cols-4 rounded-lg border border-line bg-night/90 p-1 backdrop-blur-xl md:hidden">
           {NAV.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] ${path === href ? "text-gold" : "text-muted"}`}>
-              {path === href && <motion.span layoutId="tab" transition={spring} className="absolute inset-0 rounded-full bg-gold-soft" />}
+            <Link key={href} href={href} className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] ${path === href ? "text-ink" : "text-muted"}`}>
+              {path === href && <motion.span layoutId="tab" transition={spring} className="absolute inset-0 rounded bg-surface" />}
               <Icon className="relative h-5 w-5" />
               <span className="relative">{label}</span>
             </Link>
@@ -169,8 +169,8 @@ function Level({ stats, className = "" }: { stats: ReturnType<typeof progress>; 
       <div className="min-w-0">
         <p className="text-sm font-medium">{stats.name}</p>
         <p className="text-xs text-muted tabular-nums">
-          <span className="text-gold"><CountUp value={stats.xp} /> XP</span>
-          {stats.toNext ? ` · ${stats.toNext} to next` : " · top level"}
+          <CountUp value={stats.xp} /> points
+          {stats.toNext ? `, ${stats.toNext} to next level` : ", top level"}
         </p>
       </div>
     </div>
