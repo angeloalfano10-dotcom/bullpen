@@ -1,14 +1,46 @@
 "use client";
 
+// Full agency-grade website studio: 5 themes, structured section tabs, Sam AI upgrades, and Desktop/Mobile live preview.
 import * as React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Check, ChevronDown, Copy, ExternalLink, Image as ImageIcon, Minus, RotateCw } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Image as ImageIcon,
+  Minus,
+  Monitor,
+  Plus,
+  RotateCw,
+  Smartphone,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { BrowserFrame } from "@/components/kit/browser-frame";
 import { SlidingNumber } from "@/components/kit/sliding-number";
-import { totals } from "@/lib/money";
-import { useApp, request } from "@/components/app";
+import { request, useApp } from "@/components/app";
 import { PageView } from "@/components/page-view";
-import type { Page } from "@/lib/state";
+import { totals } from "@/lib/money";
+import type { Page, PageFaq, PagePackage, PageStat, PageStep, PageTheme } from "@/lib/state";
+
+const THEME_OPTIONS: { id: PageTheme; label: string }[] = [
+  { id: "editorial-dark", label: "Editorial Dark" },
+  { id: "editorial-light", label: "Editorial Light" },
+  { id: "warm-studio", label: "Warm Studio" },
+  { id: "crisp-minimal", label: "Crisp Minimal" },
+  { id: "bold-slate", label: "Bold Slate" },
+];
+
+type EditorTab = "hero" | "packages" | "faq" | "contact";
+const TABS: { id: EditorTab; label: string }[] = [
+  { id: "hero", label: "Hero & Trust" },
+  { id: "packages", label: "Steps & Packages" },
+  { id: "faq", label: "Guarantee & FAQ" },
+  { id: "contact", label: "Contact & Links" },
+];
 
 const isDirty = (draft: Page, base: Page) =>
   JSON.stringify({ ...draft, published: base.published, slug: base.slug }) !== JSON.stringify(base);
@@ -18,8 +50,10 @@ export default function Website() {
   const saved = state.page;
   const [page, setPage] = React.useState<Page | null>(saved);
   const savedRef = React.useRef<Page | null>(saved);
+  const [tab, setTab] = React.useState<EditorTab>("hero");
+  const [viewport, setViewport] = React.useState<"desktop" | "mobile">("desktop");
   const [ask, setAsk] = React.useState("");
-  const [busy, setBusy] = React.useState<"" | "sam" | "save" | "publish">("");
+  const [busy, setBusy] = React.useState<"" | "sam" | "upgrade" | "save" | "publish">("");
   const [rewritten, setRewritten] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -47,8 +81,8 @@ export default function Website() {
     return (
       <>
         <div className="card p-8 text-center">
-          <h1 className="text-3xl">No page drafted yet</h1>
-          <p className="mt-2 text-muted">Finish your plan and Sam will draft an offer page you can edit and publish in one click.</p>
+          <h1 className="text-3xl">No website drafted yet</h1>
+          <p className="mt-2 text-muted">Finish your plan and Sam will build a complete multi-section business website you can publish in one click.</p>
           <Link className="btn btn-accent mt-5" href="/app/plan">Go to your plan <ArrowRight className="h-4 w-4" /></Link>
         </div>
         {state.site && (
@@ -64,6 +98,10 @@ export default function Website() {
   const enquiries = state.customers.filter((c) => c.source === "page").length;
   const changed = isDirty(page, saved);
   const set = (patch: Partial<Page>) => setPage((p) => (p ? { ...p, ...patch } : p));
+  const stats = page.proofStats ?? [];
+  const steps = page.steps ?? [];
+  const packages = page.packages ?? [];
+  const faqs = page.faqs ?? [];
 
   const save = async () => {
     setBusy("save");
@@ -83,6 +121,23 @@ export default function Website() {
       set(next);
       setRewritten(true);
       setAsk("");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy("");
+  };
+
+  const upgradeFullSite = async () => {
+    setBusy("upgrade");
+    setError("");
+    try {
+      const next = await request<Partial<Page>>("/api/rewrite", {
+        instruction: "Upgrade this into a complete, agency-grade multi-section website with sharp trust stats, 3-step process, clear priced packages, strong guarantee, and buyer FAQs.",
+        page,
+        fullUpgrade: true,
+      });
+      set(next);
+      setRewritten(true);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -113,17 +168,26 @@ export default function Website() {
     setTimeout(() => askRef.current?.focus(), 250);
   };
 
-  const input = (key: "headline" | "subheadline" | "price" | "button" | "contact", label: string, placeholder = "") => (
-    <label className="label">{label}
-      <input className="field mt-1.5" value={page[key]} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} />
-    </label>
-  );
+  const updateStat = (idx: number, patch: Partial<PageStat>) => {
+    set({ proofStats: stats.map((s, i) => (i === idx ? { ...s, ...patch } : s)) });
+  };
+  const updateStep = (idx: number, patch: Partial<PageStep>) => {
+    set({ steps: steps.map((s, i) => (i === idx ? { ...s, ...patch } : s)) });
+  };
+  const updatePkg = (idx: number, patch: Partial<PagePackage>) => {
+    set({ packages: packages.map((pkg, i) => (i === idx ? { ...pkg, ...patch } : pkg)) });
+  };
+  const updateFaq = (idx: number, patch: Partial<PageFaq>) => {
+    set({ faqs: faqs.map((f, i) => (i === idx ? { ...f, ...patch } : f)) });
+  };
+
+  const currentTheme: PageTheme = page.theme ?? "editorial-dark";
 
   return (
-    <>
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-5xl">Your page</h1>
+          <h1 className="text-5xl">Your website</h1>
           <p className="mt-2 text-muted">
             {saved.published ? <>Live at <a className="text-ink underline" href={`/s/${saved.slug}`} target="_blank" rel="noreferrer">/s/{saved.slug}</a></> : "Only you can see this until you publish."}
           </p>
@@ -154,47 +218,297 @@ export default function Website() {
         </div>
       </div>
 
-      <form onSubmit={rewrite} className="mt-6 flex gap-2">
-        <input ref={askRef} className="field" aria-label="Ask Sam to change the page" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask Sam: “make the headline friendlier”" />
-        <button className="btn shrink-0" disabled={!ask.trim() || Boolean(busy)}>{busy === "sam" ? "Writing…" : "Ask Sam"}</button>
-      </form>
-      {error && <p className="bad mt-3" role="alert">{error}</p>}
+      {/* Ask Sam + Full Upgrade + Theme Switcher */}
+      <div className="space-y-3">
+        <form onSubmit={rewrite} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            ref={askRef}
+            className="field"
+            aria-label="Ask Sam to change the website"
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            placeholder="Ask Sam: “make the packages sharper” or “add a faster turnaround guarantee”"
+          />
+          <div className="flex shrink-0 gap-2">
+            <button className="btn shrink-0" disabled={!ask.trim() || Boolean(busy)}>
+              {busy === "sam" ? "Writing…" : "Ask Sam"}
+            </button>
+            <button type="button" className="btn btn-quiet shrink-0" disabled={Boolean(busy)} onClick={upgradeFullSite}>
+              <Sparkles className="h-4 w-4" /> {busy === "upgrade" ? "Building…" : "Upgrade full site"}
+            </button>
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Website theme">
+          <span className="mr-1 text-xs text-muted">Theme:</span>
+          {THEME_OPTIONS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={currentTheme === t.id}
+              onClick={() => set({ theme: t.id })}
+              className={`btn !px-3 !py-1 !text-xs ${currentTheme === t.id ? "" : "btn-quiet"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <p className="bad" role="alert">{error}</p>}
 
       {changed && (
-        <div className="card halo mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3" role="status">
+        <div className="card halo flex flex-wrap items-center justify-between gap-3 px-4 py-3" role="status">
           <p className="text-sm">
             <span className="font-medium">Unsaved changes.</span>{" "}
-            <span className="text-muted">{rewritten ? "Sam updated your draft — save to keep it." : "Save to update your draft or live page."}</span>
+            <span className="text-muted">{rewritten ? "Sam updated your website — review the preview and save when ready." : "Save to update your draft or live website."}</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-quiet" disabled={Boolean(busy)} onClick={() => { setPage(saved); setRewritten(false); }}>Discard</button>
             <button className="btn btn-accent" disabled={Boolean(busy)} onClick={() => (saved.published ? save() : publish(true))}>
-              {busy === "save" || busy === "publish" ? "Saving…" : saved.published ? "Save live page" : "Save & publish"}
+              {busy === "save" || busy === "publish" ? "Saving…" : saved.published ? "Save live site" : "Save & publish"}
             </button>
           </div>
         </div>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="space-y-4">
-          {input("contact", "Contact email (optional)", "you@example.com")}
-          {input("headline", "Headline")}
-          {input("subheadline", "One line underneath")}
-          <label className="label">What they get <span className="font-normal text-muted">(one per line)</span>
-            <textarea className="field mt-1.5" rows={4} value={page.points.join("\n")} onChange={(e) => set({ points: e.target.value.split("\n") })} />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            {input("price", "Price", "$9 a month")}
-            {input("button", "Button text")}
+      {/* Structured 4-Tab Editor */}
+      <section className="card p-5 md:p-6" aria-label="Website editor">
+        <div className="flex flex-wrap gap-1 border-b border-line pb-3" role="tablist">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              onClick={() => setTab(item.id)}
+              className={`btn !px-3.5 !py-1.5 !text-xs ${tab === item.id ? "" : "btn-quiet"}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-5 space-y-4">
+          {tab === "hero" && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="label">Eyebrow badge
+                  <input className="field mt-1.5" value={page.badge ?? ""} placeholder="Austin, TX · Now booking" onChange={(e) => set({ badge: e.target.value })} />
+                </label>
+                <label className="label">Headline
+                  <input className="field mt-1.5" value={page.headline} onChange={(e) => set({ headline: e.target.value })} />
+                </label>
+              </div>
+              <label className="label">Subheadline
+                <input className="field mt-1.5" value={page.subheadline} onChange={(e) => set({ subheadline: e.target.value })} />
+              </label>
+              <label className="label">What they get <span className="font-normal text-muted">(one outcome per line)</span>
+                <textarea className="field mt-1.5" rows={4} value={page.points.join("\n")} onChange={(e) => set({ points: e.target.value.split("\n") })} />
+              </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="label">Starting price
+                  <input className="field mt-1.5" value={page.price} placeholder="From $1,200" onChange={(e) => set({ price: e.target.value })} />
+                </label>
+                <label className="label">Primary button text
+                  <input className="field mt-1.5" value={page.button} placeholder="Book a free audit" onChange={(e) => set({ button: e.target.value })} />
+                </label>
+              </div>
+
+              <div className="border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="label">Trust stats (up to 3)</span>
+                  {stats.length < 3 && (
+                    <button type="button" className="btn btn-quiet !px-2.5 !py-1 !text-xs" onClick={() => set({ proofStats: [...stats, { value: "", label: "" }] })}>
+                      <Plus className="h-3.5 w-3.5" /> Add stat
+                    </button>
+                  )}
+                </div>
+                {stats.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {stats.map((st, idx) => (
+                      <div key={idx} className="grid grid-cols-[8rem_1fr_auto] items-center gap-2">
+                        <input className="field" placeholder="48 hrs" value={st.value} onChange={(e) => updateStat(idx, { value: e.target.value })} />
+                        <input className="field" placeholder="Turnaround time" value={st.label} onChange={(e) => updateStat(idx, { label: e.target.value })} />
+                        <button type="button" aria-label="Remove stat" className="cursor-pointer p-1.5 text-muted hover:text-ink" onClick={() => set({ proofStats: stats.filter((_, i) => i !== idx) })}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === "packages" && (
+            <>
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="label">How it works (3 steps)</span>
+                  {steps.length < 4 && (
+                    <button type="button" className="btn btn-quiet !px-2.5 !py-1 !text-xs" onClick={() => set({ steps: [...steps, { title: "", detail: "" }] })}>
+                      <Plus className="h-3.5 w-3.5" /> Add step
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 space-y-2.5">
+                  {steps.map((step, idx) => (
+                    <div key={idx} className="grid gap-2 rounded border border-line p-3 sm:grid-cols-[12rem_1fr_auto]">
+                      <input className="field" placeholder={`Step ${idx + 1} title`} value={step.title} onChange={(e) => updateStep(idx, { title: e.target.value })} />
+                      <input className="field" placeholder="What happens in this step" value={step.detail} onChange={(e) => updateStep(idx, { detail: e.target.value })} />
+                      <button type="button" aria-label="Remove step" className="cursor-pointer p-1.5 text-muted hover:text-ink" onClick={() => set({ steps: steps.filter((_, i) => i !== idx) })}>
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {steps.length === 0 && <p className="text-sm text-muted">No steps yet. Add 3 steps or click &ldquo;Upgrade full site&rdquo; above.</p>}
+                </div>
+              </div>
+
+              <div className="border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="label">Packages &amp; pricing (up to 3)</span>
+                  {packages.length < 3 && (
+                    <button
+                      type="button"
+                      className="btn btn-quiet !px-2.5 !py-1 !text-xs"
+                      onClick={() => set({ packages: [...packages, { name: "", price: "", summary: "", deliverables: [""], featured: packages.length === 1 }] })}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add package
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 space-y-3">
+                  {packages.map((pkg, idx) => (
+                    <div key={idx} className="space-y-2.5 rounded border border-line p-4">
+                      <div className="grid gap-2 sm:grid-cols-[1fr_9rem_auto]">
+                        <input className="field" placeholder="Package name" value={pkg.name} onChange={(e) => updatePkg(idx, { name: e.target.value })} />
+                        <input className="field" placeholder="$1,500/mo" value={pkg.price} onChange={(e) => updatePkg(idx, { price: e.target.value })} />
+                        <button type="button" aria-label="Remove package" className="cursor-pointer p-1.5 text-muted hover:text-ink" onClick={() => set({ packages: packages.filter((_, i) => i !== idx) })}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <input className="field" placeholder="Short summary of who this is for" value={pkg.summary} onChange={(e) => updatePkg(idx, { summary: e.target.value })} />
+                      <textarea
+                        className="field"
+                        rows={3}
+                        placeholder="Deliverables (one per line)"
+                        value={pkg.deliverables.join("\n")}
+                        onChange={(e) => updatePkg(idx, { deliverables: e.target.value.split("\n") })}
+                      />
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-label">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 accent-[var(--color-accent)]"
+                          checked={Boolean(pkg.featured)}
+                          onChange={(e) => updatePkg(idx, { featured: e.target.checked })}
+                        />
+                        Highlight as most popular
+                      </label>
+                    </div>
+                  ))}
+                  {packages.length === 0 && <p className="text-sm text-muted">No packages yet. Add tiers or click &ldquo;Upgrade full site&rdquo; above.</p>}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === "faq" && (
+            <>
+              <label className="label">Guarantee / risk reversal
+                <textarea
+                  className="field mt-1.5"
+                  rows={3}
+                  value={page.guarantee ?? ""}
+                  placeholder="e.g. Zero monthly retainer — you only pay when we recover closed revenue."
+                  onChange={(e) => set({ guarantee: e.target.value })}
+                />
+              </label>
+
+              <div className="border-t border-line pt-4">
+                <div className="flex items-center justify-between">
+                  <span className="label">Frequently asked questions (up to 6)</span>
+                  {faqs.length < 6 && (
+                    <button type="button" className="btn btn-quiet !px-2.5 !py-1 !text-xs" onClick={() => set({ faqs: [...faqs, { q: "", a: "" }] })}>
+                      <Plus className="h-3.5 w-3.5" /> Add Q&amp;A
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 space-y-2.5">
+                  {faqs.map((faq, idx) => (
+                    <div key={idx} className="space-y-2 rounded border border-line p-3">
+                      <div className="flex items-center gap-2">
+                        <input className="field" placeholder="Buyer question" value={faq.q} onChange={(e) => updateFaq(idx, { q: e.target.value })} />
+                        <button type="button" aria-label="Remove FAQ" className="cursor-pointer p-1.5 text-muted hover:text-ink" onClick={() => set({ faqs: faqs.filter((_, i) => i !== idx) })}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <textarea className="field" rows={2} placeholder="Direct, honest answer" value={faq.a} onChange={(e) => updateFaq(idx, { a: e.target.value })} />
+                    </div>
+                  ))}
+                  {faqs.length === 0 && <p className="text-sm text-muted">No FAQs yet. Add common buyer objections or click &ldquo;Upgrade full site&rdquo; above.</p>}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === "contact" && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="label">Public email
+                <input className="field mt-1.5" value={page.email ?? page.contact} placeholder="hello@yourbusiness.com" onChange={(e) => set({ email: e.target.value, contact: e.target.value })} />
+              </label>
+              <label className="label">Phone number
+                <input className="field mt-1.5" value={page.phone ?? ""} placeholder="+1 (512) 555-0192" onChange={(e) => set({ phone: e.target.value })} />
+              </label>
+              <label className="label">WhatsApp number or link
+                <input className="field mt-1.5" value={page.whatsapp ?? ""} placeholder="+15125550192 or https://wa.me/..." onChange={(e) => set({ whatsapp: e.target.value })} />
+              </label>
+              <label className="label">Booking link (Cal.com / Calendly)
+                <input className="field mt-1.5" value={page.bookingLink ?? ""} placeholder="https://cal.com/yourname" onChange={(e) => set({ bookingLink: e.target.value })} />
+              </label>
+              <label className="label sm:col-span-2">Location / service area
+                <input className="field mt-1.5" value={page.location ?? ""} placeholder="Austin, TX · Serving Central Texas" onChange={(e) => set({ location: e.target.value })} />
+              </label>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Live Website Preview with Desktop / Mobile Toggle */}
+      <section aria-label="Live website preview">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl">Live preview</h2>
+          <div className="flex gap-1.5" role="group" aria-label="Preview width">
+            <button
+              type="button"
+              aria-pressed={viewport === "desktop"}
+              onClick={() => setViewport("desktop")}
+              className={`btn !px-3 !py-1.5 !text-xs ${viewport === "desktop" ? "" : "btn-quiet"}`}
+            >
+              <Monitor className="h-3.5 w-3.5" /> Desktop
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewport === "mobile"}
+              onClick={() => setViewport("mobile")}
+              className={`btn !px-3 !py-1.5 !text-xs ${viewport === "mobile" ? "" : "btn-quiet"}`}
+            >
+              <Smartphone className="h-3.5 w-3.5" /> Mobile
+            </button>
           </div>
         </div>
-        <div className="card self-start overflow-hidden lg:sticky lg:top-8" aria-label="Preview">
-          <p className="flex items-center gap-1.5 border-b border-line bg-night px-4 py-2.5 text-xs text-muted"><span className="truncate">/s/{saved.slug}</span></p>
-          <PageView page={page} business={state.business?.name ?? ""} />
-        </div>
-      </div>
 
-      <section className="mt-10 grid gap-8 border-t border-line pt-8 sm:grid-cols-2">
+        <div className={`mx-auto transition-all duration-300 ${viewport === "mobile" ? "max-w-[400px]" : "w-full"}`}>
+          <BrowserFrame address={`/s/${saved.slug}`}>
+            <div className="max-h-[42rem] overflow-y-auto">
+              <PageView page={page} business={state.business?.name ?? ""} compact={viewport === "mobile"} />
+            </div>
+          </BrowserFrame>
+        </div>
+      </section>
+
+      <section className="grid gap-8 border-t border-line pt-8 sm:grid-cols-2">
         <div>
           <h2 className="text-2xl">{visits === 1 ? "1 visit" : `${visits} visits`} this week</h2>
           <p className="mt-2 text-muted">{enquiries ? <><Link className="text-ink underline underline-offset-4" href="/app/customers">{enquiries} {enquiries === 1 ? "person" : "people"}</Link> got in touch through this page so far.</> : saved.published ? "Share the address. Everyone who fills in the form lands in Customers." : "Visits are counted once the page is live."}</p>
@@ -202,7 +516,7 @@ export default function Website() {
         </div>
         {state.site && <Score onFixIssues={prefillFix} />}
       </section>
-    </>
+    </div>
   );
 }
 

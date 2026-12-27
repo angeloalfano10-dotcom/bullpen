@@ -13,14 +13,14 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const found = /^[0-9a-f-]{36}$/.test(id) ? await findQuote(id) : null;
   if (!found) notFound();
-  const { quote, from, to, contact } = found;
+  const { quote, from, to, contact, paymentLink, paidAt } = found;
   return (
     <>
       <div className="print:hidden"><Backdrop vivid={0.7} /></div>
       <main className="mx-auto max-w-3xl px-4 py-8 md:py-16">
         <div className="rounded-lg border border-line bg-night p-6 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.5)] md:p-14 print:border-0 print:shadow-none">
           <QuoteView quote={quote} from={from} to={to} />
-          <QuoteAnswer quote={quote} from={from} contact={contact} />
+          <QuoteAnswer quote={quote} from={from} contact={contact} paymentLink={paymentLink} paidAt={paidAt} />
         </div>
       </main>
     </>

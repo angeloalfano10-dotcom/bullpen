@@ -1,8 +1,11 @@
-// Everything the app saves for one person: their business, plan, tasks, chat and page.
+// Everything the app saves for one person: their business, plan, tasks, chat, page, outbox and autopilot.
 import type { SiteCheck } from "./site-check";
 
 export type AgentId = "elena" | "marcus" | "sam" | "maya";
 export type Mode = "start" | "scale";
+
+export const PAGE_THEMES = ["editorial-dark", "editorial-light", "warm-studio", "crisp-minimal", "bold-slate"] as const;
+export type PageTheme = (typeof PAGE_THEMES)[number];
 
 export interface Business {
   name: string;
@@ -24,6 +27,12 @@ export interface Business {
   whyNotAi?: string;
   leadQuery?: { who: string; where: string };
   outreachScript?: string;
+  senderName?: string;
+  replyToEmail?: string;
+  ownerEmail?: string;
+  paymentLink?: string;
+  bookingLink?: string;
+  monthlyGoal?: number;
 }
 
 export interface BusinessIdea {
@@ -70,10 +79,70 @@ export interface CustomerDraft {
   createdAt: string;
 }
 
+export interface PageStat {
+  value: string;
+  label: string;
+}
+
+export interface PageStep {
+  title: string;
+  detail: string;
+}
+
+export interface PagePackage {
+  name: string;
+  price: string;
+  summary: string;
+  deliverables: string[];
+  featured?: boolean;
+}
+
+export interface PageFaq {
+  q: string;
+  a: string;
+}
+
+export interface Page {
+  slug: string;
+  headline: string;
+  subheadline: string;
+  points: string[];
+  price: string;
+  button: string;
+  contact: string;
+  published: boolean;
+  theme?: PageTheme;
+  accent?: string;
+  badge?: string;
+  proofStats?: PageStat[];
+  steps?: PageStep[];
+  packages?: PagePackage[];
+  guarantee?: string;
+  faqs?: PageFaq[];
+  bookingLink?: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  location?: string;
+}
+
 export type ChatArtifact =
   | {
       type: "page_draft";
-      draft: { headline: string; subheadline: string; points: string[]; price: string; button: string };
+      draft: {
+        headline: string;
+        subheadline: string;
+        points: string[];
+        price: string;
+        button: string;
+        theme?: PageTheme;
+        badge?: string;
+        proofStats?: PageStat[];
+        steps?: PageStep[];
+        packages?: PagePackage[];
+        guarantee?: string;
+        faqs?: PageFaq[];
+      };
     }
   | {
       type: "quote_created";
@@ -155,17 +224,6 @@ export interface Message {
   createdAt: string;
 }
 
-export interface Page {
-  slug: string;
-  headline: string;
-  subheadline: string;
-  points: string[];
-  price: string;
-  button: string;
-  contact: string;
-  published: boolean;
-}
-
 export const STAGES = ["new", "talking", "quoted", "won", "lost"] as const;
 
 export interface Customer {
@@ -197,12 +255,44 @@ export interface Quote {
   note: string;
   currency: string;
   status: "draft" | "sent" | "accepted" | "declined";
+  paymentLink?: string;
+  paidAt?: string;
   createdAt: string;
   updatedAt: string;
   sentAt?: string;
   openedAt?: string;
   answeredAt?: string;
   signedBy?: string;
+}
+
+export interface OutboxEntry {
+  id: string;
+  to: string;
+  toName?: string;
+  customerId?: string;
+  quoteId?: string;
+  subject: string;
+  body: string;
+  mode: "manual" | "auto" | "notification";
+  status: "sent" | "failed" | "simulated";
+  error?: string;
+  providerId?: string;
+  sentAt: string;
+}
+
+export interface AutopilotConfig {
+  enabled: boolean;
+  autoSend: boolean;
+  dailySendCap: number;
+  lastRunAt?: string;
+  lastSummary?: string;
+}
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  mode: Mode;
+  active: boolean;
 }
 
 export interface State {
@@ -219,6 +309,8 @@ export interface State {
   checked: string[];
   customers: Customer[];
   quotes: Quote[];
+  outbox: OutboxEntry[];
+  autopilot: AutopilotConfig;
   /** Visits to the public page, by day. */
   visits: Record<string, { count: number }>;
   currency: string;
@@ -226,6 +318,12 @@ export interface State {
   /** AI actions used in the current month. */
   usage: { month: string; count: number };
 }
+
+export const defaultAutopilot = (): AutopilotConfig => ({
+  enabled: false,
+  autoSend: false,
+  dailySendCap: 5,
+});
 
 export const emptyState = (): State => ({
   mode: "scale",
@@ -239,6 +337,8 @@ export const emptyState = (): State => ({
   checked: [],
   customers: [],
   quotes: [],
+  outbox: [],
+  autopilot: defaultAutopilot(),
   visits: {},
   currency: "USD",
   billing: { pro: false },
@@ -262,11 +362,21 @@ export function pruneTasks(tasks: Task[], max = 60): Task[] {
 /** Fills in anything a record saved by an older version is missing. */
 export function upgrade(saved: Partial<State> & { signups?: { email: string; at: string }[] }): State {
   const { signups = [], ...rest } = saved;
+  const rawAp = rest.autopilot;
+  const cap = typeof rawAp?.dailySendCap === "number" && Number.isFinite(rawAp.dailySendCap) ? Math.min(25, Math.max(1, Math.round(rawAp.dailySendCap))) : 5;
   const state: State = {
     ...emptyState(),
     ...rest,
     mode: rest.mode === "start" ? "start" : "scale",
     sprint: rest.sprint ?? null,
+    outbox: Array.isArray(rest.outbox) ? rest.outbox.slice(0, 100) : [],
+    autopilot: {
+      ...defaultAutopilot(),
+      ...(rawAp ?? {}),
+      enabled: Boolean(rawAp?.enabled),
+      autoSend: Boolean(rawAp?.autoSend),
+      dailySendCap: cap,
+    },
   };
   state.tasks = pruneTasks(state.tasks);
   // Emails once collected in a plain list are customers now.

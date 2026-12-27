@@ -1,26 +1,32 @@
-// Every private route goes through here: it needs an account, and only ever sees that account's data.
+// Every private route goes through here: it needs an account, and only ever sees that account's active workspace data.
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser, type Account } from "./auth";
 import { refundSpend } from "./billing";
-import { blobs, commit, hosted, runWithData } from "./data";
+import { blobs, commit, getActiveWorkspaceId, hosted, runWithData, WS_COOKIE } from "./data";
 import { fail } from "./http";
 import { LlmError } from "./llm";
 
-export { refundSpend };
+export { getActiveWorkspaceId, refundSpend, WS_COOKIE };
 
 export function withUser(handler: (req: NextRequest, user: Account) => Promise<Response>) {
   return async (req: NextRequest): Promise<Response> => {
     try {
       const user = await currentUser();
       if (!user) return NextResponse.json({ error: "Please log in." }, { status: 401 });
-      return await runWithData(user.id, req.nextUrl.origin, async () => {
-        try {
-          return await handler(req, user);
-        } catch (err) {
-          return fail(err);
-        }
-      });
+      const wsId = getActiveWorkspaceId(req);
+      return await runWithData(
+        user.id,
+        req.nextUrl.origin,
+        async () => {
+          try {
+            return await handler(req, user);
+          } catch (err) {
+            return fail(err);
+          }
+        },
+        wsId
+      );
     } catch (err) {
       return fail(err);
     }

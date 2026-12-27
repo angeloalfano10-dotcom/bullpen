@@ -8,13 +8,14 @@ import { STAGES, type Customer, type Quote, type State } from "./state";
 import { getState, newId } from "./store";
 
 const text = (max: number) => z.string().trim().max(max);
+const optionalUrl = z.union([z.literal(""), z.string().trim().url().regex(/^https?:/)]);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const person = z.object({
   name: text(120).min(1, "Add a name."),
   email: text(200).default(""),
   phone: text(40).default(""),
   need: text(2000).default(""),
-  link: z.union([z.literal(""), z.string().url().regex(/^https?:/)]).default(""),
+  link: optionalUrl.default(""),
 });
 
 export const salesActions = [
@@ -41,12 +42,14 @@ export const salesActions = [
       intro: text(1500),
       note: text(1500),
       currency: z.enum(CURRENCIES),
+      paymentLink: optionalUrl.optional(),
       lines: z.array(z.object({ id: z.string().max(60), text: text(300), qty: z.number().int().min(1).max(9999), price: z.number().min(0).max(1e8) })).max(40),
     }),
   }),
   z.object({ type: z.literal("sendQuote"), id: z.string() }),
   z.object({ type: z.literal("reviseQuote"), id: z.string() }),
   z.object({ type: z.literal("duplicateQuote"), id: z.string() }),
+  z.object({ type: z.literal("markQuotePaid"), id: z.string() }),
   z.object({ type: z.literal("deleteQuote"), id: z.string() }),
 ] as const;
 export type SalesAction = z.infer<(typeof salesActions)[number]>;
@@ -66,7 +69,7 @@ export function findCustomer(id: string): Customer {
   if (!found) throw new LlmError("That customer is gone.", 404);
   return found;
 }
-function findQuote(id: string): Quote {
+export function findQuote(id: string): Quote {
   const found = getState().quotes.find((q) => q.id === id);
   if (!found) throw new LlmError("That quote is gone.", 404);
   return found;
@@ -141,8 +144,9 @@ export async function runSales(input: SalesAction, userId: string): Promise<{ id
       const old = state.quotes.find((q) => q.id === input.quote.id);
       if (old && old.status !== "draft") throw new LlmError("This quote has been sent. Press Change it first.", 400);
       if (!old && state.quotes.length >= 2000) throw new LlmError("You've reached 2,000 quotes. Delete some old ones first.", 400);
-      if (old) Object.assign(old, input.quote, { updatedAt: now() });
-      else state.quotes = [{ ...input.quote, status: "draft", createdAt: now(), updatedAt: now() }, ...state.quotes];
+      const cleanQuote = { ...input.quote, paymentLink: input.quote.paymentLink || undefined };
+      if (old) Object.assign(old, cleanQuote, { updatedAt: now() });
+      else state.quotes = [{ ...cleanQuote, status: "draft", createdAt: now(), updatedAt: now() }, ...state.quotes];
       state.currency = input.quote.currency;
       return;
     }
@@ -180,12 +184,32 @@ export async function runSales(input: SalesAction, userId: string): Promise<{ id
         lines: source.lines.map((l) => ({ ...l, id: newId() })),
         note: source.note,
         currency: source.currency,
+        paymentLink: source.paymentLink,
         status: "draft",
         createdAt: at,
         updatedAt: at,
       };
       state.quotes = [copy, ...state.quotes];
       return { id };
+    }
+    case "markQuotePaid": {
+      const q = findQuote(input.id);
+      const at = now();
+      q.paidAt = at;
+      if (q.status !== "accepted") {
+        q.status = "accepted";
+        q.answeredAt ||= at;
+      }
+      q.updatedAt = at;
+      const c = state.customers.find((x) => x.id === q.customerId);
+      if (c) {
+        win(c);
+        c.value = state.quotes
+          .filter((x) => x.customerId === c.id && x.status === "accepted" && x.currency === q.currency)
+          .reduce((sum, x) => sum + total(x), 0);
+        record(c, `Marked paid: ${q.title}, ${money(total(q), q.currency)}`);
+      }
+      return;
     }
     case "deleteQuote": {
       state.quotes = state.quotes.filter((q) => q.id !== input.id);

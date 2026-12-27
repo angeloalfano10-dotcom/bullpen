@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { recoverStaleRuns } from "@/lib/ai";
 import { withUser } from "@/lib/api";
 import { syncBilling } from "@/lib/billing";
+import { currentWorkspaceId, listWorkspaces } from "@/lib/data";
 import { readVisits } from "@/lib/public";
 import { view } from "@/lib/view";
 
@@ -10,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const GET = withUser(async (req, user) => {
   await syncBilling(req.nextUrl.searchParams.has("fresh"));
   recoverStaleRuns();
-  const visits = await readVisits(user.id);
-  return NextResponse.json(view(user, visits));
+  const wsId = currentWorkspaceId();
+  const [visits, workspaces] = await Promise.all([readVisits(user.id, 30, wsId), listWorkspaces(user.id, wsId)]);
+  return NextResponse.json(view(user, visits, workspaces));
 });

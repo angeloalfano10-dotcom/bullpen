@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
-import { Search, UserPlus } from "lucide-react";
+import { Download, Search, UserPlus } from "lucide-react";
 import { useApp } from "@/components/app";
 import { AddPeople, FindPeople } from "@/components/customer-tools";
 import { enter, spring } from "@/components/fx";
@@ -32,11 +32,27 @@ export default function Customers() {
     .filter((c) => (looking ? `${c.name} ${c.email} ${c.phone} ${c.need}`.toLowerCase().includes(looking) : viewOf(c) === show))
     .sort((a, b) => (a.followUp ?? "9").localeCompare(b.followUp ?? "9") || Number(Boolean(b.draftMessage)) - Number(Boolean(a.draftMessage)));
 
+  const exportCsv = () => {
+    const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""').replace(/\r?\n/g, " ")}"`;
+    const header = ["Name", "Email", "Phone", "Stage", "Worth", "Website", "Notes"];
+    const rows = state.customers.map((c) => [c.name, c.email, c.phone, STAGE[c.stage], c.value ?? "", c.link, c.need].map(cell).join(","));
+    const blob = new Blob([[header.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "customers.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-5xl md:text-6xl">Customers</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {state.customers.length > 0 && (
+            <button className="btn btn-quiet" onClick={exportCsv}><Download className="h-4 w-4" /> Export CSV</button>
+          )}
           <button className="btn btn-quiet" onClick={() => setTool(tool === "add" ? "" : "add")}><UserPlus className="h-4 w-4" /> Add</button>
           <button className="btn btn-accent" onClick={() => setTool(tool === "find" ? "" : "find")}><Search className="h-4 w-4" /> Find new ones</button>
         </div>

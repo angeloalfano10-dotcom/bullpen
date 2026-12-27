@@ -16,16 +16,16 @@ import { PLANS } from "@/lib/plans";
 
 const FAQ = [
   ["Can I use Bullpen to start a brand-new business?", "Yes. Pick “Start a business” at the top, tell us your skills or rough idea, and get three scored, AI-proof business blueprints for free — each passing a strict “why can’t they just use ChatGPT?” test."],
-  ["What happens the second I sign up?", "Your 4 AI departments go to work automatically: Sam publishes your live offer page, Marcus finds real verified buyers, Maya attaches ready-to-send personalized pitches to each buyer, and Elena builds your first priced client quote."],
-  ["What if I already run a business?", "Pick “Scale a business” and paste your website (or describe what you sell). We audit your site on real conversion and speed checks, then launch all 4 departments to fix leaks, find new buyers, write outreach, and draft quotes."],
-  ["What do I use Bullpen for every day?", "Sending the pitches Maya already wrote, following up on hot leads and opened quotes, running another 4-department team sprint on demand, and closing deals from one screen."],
-  ["Will you change my existing website?", "No, we never touch your existing site. You get finished copy to paste in, plus a standalone hosted offer page Sam publishes for you."],
-  ["Will my business really be 10x better?", "Nobody honest can promise that. We skip vague advice and ship real first-dollar assets — live offer page, real verified buyers, personalized pitches, and online quotes — so you can execute right away."],
+  ["What happens the second I sign up?", "Your 4 AI departments go to work automatically: Sam builds and publishes a full multi-section website, Marcus finds real verified buyers, Maya writes (and optionally sends) personalized pitches, and Elena builds your first priced quote with a payment link."],
+  ["Can Bullpen send emails and run follow-ups by itself?", "Yes. Turn on Autopilot in Outbox & Autopilot, set your reply-to address and daily send cap, and Bullpen can email prospects on your behalf, nudge quiet quotes, and run a daily Nightshift with a morning briefing."],
+  ["What if I already run a business?", "Pick “Scale a business” and paste your website (or describe what you sell). We audit your site on real conversion and speed checks, then launch all 4 departments to fix leaks, find new buyers, send outreach, and collect payment on quotes."],
+  ["What do I use Bullpen for every day?", "Reviewing your morning briefing, approving or auto-sending Maya’s pitches, closing quotes with built-in payment links, editing your hosted site, and running on-demand team sprints across one or more businesses."],
+  ["Will you change my existing website?", "No, we never touch your existing site. You get finished copy to paste in, plus a standalone agency-grade website hosted at your own link that you can publish any time."],
   ["Can I cancel?", "Yes, any time, from your Account screen."],
 ];
 const INCLUDES = {
-  free: ["Start an AI-proof business or scale an existing one", "4 AI departments ship your live page, real buyers, pitches & first quote on day one", "Customers, follow-ups, and online quotes in one workspace"],
-  pro: ["Everything in Free", "Run on-demand team sprints, lead searches, outreach, and quotes all month"],
+  free: ["Start an AI-proof business or scale an existing one", "Full multi-section hosted website, real buyers, pitches & payment-ready quotes", "Outbox, daily Nightshift autopilot, and multi-business workspaces"],
+  pro: ["Everything in Free", "Run daily Nightshifts, on-demand team sprints, outreach, and quotes all month"],
 };
 
 export default function Home() {

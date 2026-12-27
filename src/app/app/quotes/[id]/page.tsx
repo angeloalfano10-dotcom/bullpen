@@ -4,7 +4,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Check, Copy, Eye, Files, Mail, MessageCircle, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, Eye, Files, Mail, MessageCircle, Plus, Send, X } from "lucide-react";
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
 import { QuoteView } from "@/components/quote-view";
@@ -12,7 +12,7 @@ import { CURRENCIES, money, niceDay, total } from "@/lib/money";
 import type { Quote } from "@/lib/state";
 import type { View } from "@/lib/view";
 
-type Draft = Pick<Quote, "id" | "customerId" | "title" | "intro" | "lines" | "note" | "currency">;
+type Draft = Pick<Quote, "id" | "customerId" | "title" | "intro" | "lines" | "note" | "currency" | "paymentLink">;
 const line = (text = "", qty = 1, price = 0) => ({ id: crypto.randomUUID(), text, qty, price });
 
 export default function QuotePage() {
@@ -50,7 +50,14 @@ function Start() {
         setCustomer(who);
       }
       const made = withElena ? await request<{ title: string; intro: string; note: string; lines: { text: string; qty: number; price: number }[] }>("/api/write", { type: "quote", customer: who, job }) : { title: "", intro: "", note: "", lines: [] };
-      const quote: Draft = { ...made, id: crypto.randomUUID(), customerId: who, currency: state.currency, lines: made.lines.length ? made.lines.map((l) => line(l.text, Math.max(1, Math.round(l.qty)), l.price)) : [line()] };
+      const quote: Draft = {
+        ...made,
+        id: crypto.randomUUID(),
+        customerId: who,
+        currency: state.currency,
+        paymentLink: state.business?.paymentLink || "",
+        lines: made.lines.length ? made.lines.map((l) => line(l.text, Math.max(1, Math.round(l.qty)), l.price)) : [line()],
+      };
       if (await act({ type: "saveQuote", quote })) return router.replace(`/app/quotes/${quote.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -84,7 +91,16 @@ function Start() {
 function Editor({ saved }: { saved: Quote }) {
   const { state, act } = useApp();
   const router = useRouter();
-  const [q, setQ] = React.useState<Draft>(() => ({ id: saved.id, customerId: saved.customerId, title: saved.title, intro: saved.intro, lines: saved.lines.length ? saved.lines : [line()], note: saved.note, currency: saved.currency }));
+  const [q, setQ] = React.useState<Draft>(() => ({
+    id: saved.id,
+    customerId: saved.customerId,
+    title: saved.title,
+    intro: saved.intro,
+    lines: saved.lines.length ? saved.lines : [line()],
+    note: saved.note,
+    currency: saved.currency,
+    paymentLink: saved.paymentLink ?? state.business?.paymentLink ?? "",
+  }));
   const [busy, setBusy] = React.useState(false);
   const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved">("idle");
   const [newName, setNewName] = React.useState("");
@@ -176,6 +192,9 @@ function Editor({ saved }: { saved: Quote }) {
       </div>
 
       <label className="label mt-8">What happens next, and any terms<textarea rows={3} maxLength={1500} className="field mt-1.5" value={q.note} onChange={(e) => set({ note: e.target.value })} placeholder="50% to book the date, the rest on delivery. This price holds for 30 days." /></label>
+      <label className="label mt-4">Payment / deposit link <span className="font-normal text-muted">(optional — shown right after they accept)</span>
+        <input type="url" maxLength={300} className="field mt-1.5" value={q.paymentLink ?? ""} onChange={(e) => set({ paymentLink: e.target.value })} placeholder="https://buy.stripe.com/..." />
+      </label>
       <div className="mt-8 flex flex-wrap items-center gap-5">
         <button className="btn btn-accent !px-6 !py-3.5 !text-base" disabled={busy || !canSend} onClick={async () => { setBusy(true); if (await store()) await act({ type: "sendQuote", id: q.id }); setBusy(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Get the link to send</button>
         <button className="cursor-pointer text-sm text-muted underline underline-offset-4" onClick={async () => { if (confirm("Delete this quote?") && (await act({ type: "deleteQuote", id: q.id }))) router.replace("/app/quotes"); }}>Delete</button>
@@ -194,6 +213,9 @@ function Sent({ quote: q }: { quote: Quote }) {
   const router = useRouter();
   const [copied, setCopied] = React.useState(false);
   const [duplicating, setDuplicating] = React.useState(false);
+  const [emailing, setEmailing] = React.useState(false);
+  const [emailed, setEmailed] = React.useState(false);
+  const [markingPaid, setMarkingPaid] = React.useState(false);
   const [dupError, setDupError] = React.useState("");
   const c = state.customers.find((x) => x.id === q.customerId);
   const url = `${window.location.origin}/q/${q.id}`;
@@ -217,20 +239,50 @@ function Sent({ quote: q }: { quote: Quote }) {
     setDuplicating(false);
   };
 
+  const emailQuote = async () => {
+    setEmailing(true);
+    setDupError("");
+    const ok = await act({ type: "sendQuoteEmail", id: q.id });
+    if (ok) {
+      setEmailed(true);
+      setTimeout(() => setEmailed(false), 3000);
+    }
+    setEmailing(false);
+  };
+
+  const markPaid = async () => {
+    setMarkingPaid(true);
+    await act({ type: "markQuotePaid", id: q.id });
+    setMarkingPaid(false);
+  };
+
   return (
     <div className="mt-4">
-      <h1 className="text-4xl leading-[1.02] md:text-6xl">
-        {q.status === "accepted" ? `${q.signedBy} said yes` : q.status === "declined" ? `${c?.name} said no this time` : q.openedAt ? "They've opened it" : "Ready to send"}
-      </h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-4xl leading-[1.02] md:text-6xl">
+          {q.paidAt ? `Paid by ${q.signedBy || c?.name || "client"}` : q.status === "accepted" ? `${q.signedBy} said yes` : q.status === "declined" ? `${c?.name} said no this time` : q.openedAt ? "They've opened it" : "Ready to send"}
+        </h1>
+        {q.paidAt && (
+          <span className="rounded border border-accent/40 px-2.5 py-1 text-xs font-medium text-accent">
+            Paid {niceDay(q.paidAt)}
+          </span>
+        )}
+      </div>
       <p className="mt-3 text-lg text-label">
-        {q.status === "accepted" ? `Accepted ${niceDay(q.answeredAt!)} at ${money(total(q), q.currency)}. Get in touch to arrange the start.`
+        {q.paidAt ? `Marked paid ${niceDay(q.paidAt)} (${money(total(q), q.currency)}). Logged in revenue won.`
+          : q.status === "accepted" ? `Accepted ${niceDay(q.answeredAt!)} at ${money(total(q), q.currency)}. Get in touch to arrange the start.`
           : q.status === "declined" ? "Ask what would have made it work, then change the quote if it's worth another go."
           : q.openedAt ? `Opened ${niceDay(q.openedAt)}. We'll remind you if they go quiet.` : "Send this link to your client. This page tells you when they open it and what they decide."}
       </p>
       {q.status === "sent" && (
         <div className="mt-6 flex flex-wrap gap-2">
-          <button className="btn btn-accent" onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy the link"}</button>
-          {c?.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(q.title)}&body=${encodeURIComponent(message)}`}><Mail className="h-4 w-4" /> Email it</a>}
+          {c?.email && state.emailConfigured && (
+            <button className="btn btn-accent" disabled={emailing} onClick={emailQuote}>
+              {emailed ? <><Check className="h-4 w-4" /> Emailed</> : <><Send className="h-4 w-4" /> {emailing ? "Sending…" : "Email quote to client"}</>}
+            </button>
+          )}
+          <button className={`btn ${c?.email && state.emailConfigured ? "btn-quiet" : "btn-accent"}`} onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy the link"}</button>
+          {c?.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(q.title)}&body=${encodeURIComponent(message)}`}><Mail className="h-4 w-4" /> Email app</a>}
           <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           <a className="btn btn-quiet" href={`/q/${q.id}?preview`} target="_blank" rel="noreferrer"><Eye className="h-4 w-4" /> See what they see</a>
           <button className="btn btn-quiet" onClick={() => act({ type: "reviseQuote", id: q.id })}>Change it</button>
@@ -239,7 +291,12 @@ function Sent({ quote: q }: { quote: Quote }) {
       )}
       {q.status !== "sent" && (
         <div className="mt-6 flex flex-wrap gap-2">
-          <Link className="btn btn-accent" href={`/app/customers/${q.customerId}`}>Write to {c?.name}</Link>
+          {q.status === "accepted" && !q.paidAt && (
+            <button className="btn btn-accent" disabled={markingPaid} onClick={markPaid}>
+              <Check className="h-4 w-4" /> {markingPaid ? "Saving…" : "Mark as paid"}
+            </button>
+          )}
+          <Link className={`btn ${q.status === "accepted" && !q.paidAt ? "btn-quiet" : "btn-accent"}`} href={`/app/customers/${q.customerId}`}>Write to {c?.name}</Link>
           {q.status === "declined" && <button className="btn btn-quiet" onClick={() => act({ type: "reviseQuote", id: q.id })}>Change it</button>}
           <button className="btn btn-quiet" disabled={duplicating} onClick={duplicate}><Files className="h-4 w-4" /> {duplicating ? "Duplicating…" : "Duplicate quote"}</button>
         </div>

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { ArrowUpRight, Check } from "lucide-react";
 import type { Quote } from "@/lib/state";
 import { niceDay } from "@/lib/money";
 
@@ -10,12 +11,39 @@ const tell = async (body: unknown) => {
   if (!res?.ok) throw new Error((await res?.json().catch(() => null))?.error || "That didn't work. Please try again.");
 };
 
-export function QuoteAnswer({ quote, from, contact }: { quote: Omit<Quote, "customerId">; from: string; contact: string }) {
+function safePayUrl(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  const candidate = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(candidate);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
+export function QuoteAnswer({
+  quote,
+  from,
+  contact,
+  paymentLink,
+  paidAt,
+}: {
+  quote: Omit<Quote, "customerId">;
+  from: string;
+  contact: string;
+  paymentLink?: string;
+  paidAt?: string;
+}) {
   const router = useRouter();
   const [name, setName] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [preview, setPreview] = React.useState(false);
+
+  const payUrl = safePayUrl(paymentLink || quote.paymentLink);
+  const paidDate = paidAt || quote.paidAt;
 
   React.useEffect(() => {
     const own = window.location.search.includes("preview");
@@ -40,11 +68,44 @@ export function QuoteAnswer({ quote, from, contact }: { quote: Omit<Quote, "cust
   if (quote.status !== "sent")
     return (
       <div className="mt-10 border-t border-strong pt-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-4">
-          <p className="font-display text-3xl">{quote.status === "accepted" ? "You accepted this quote" : "You turned this quote down"}</p>
-          <button type="button" className="cursor-pointer text-sm text-label underline underline-offset-4 print:hidden" onClick={() => window.print()}>Print or save as PDF</button>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="font-display text-3xl">{quote.status === "accepted" ? "You accepted this quote" : "You turned this quote down"}</p>
+            {quote.status === "accepted" && paidDate && (
+              <span className="inline-flex items-center gap-1.5 rounded border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
+                <Check className="h-3.5 w-3.5" /> Paid {niceDay(paidDate)}
+              </span>
+            )}
+          </div>
+          <button type="button" className="cursor-pointer text-sm text-label underline underline-offset-4 print:hidden" onClick={() => window.print()}>
+            Print or save as PDF
+          </button>
         </div>
-        <p className="mt-2 text-label">{quote.signedBy}, {niceDay(quote.answeredAt!)}. {quote.status === "accepted" ? `${from} can see this and will be in touch.` : ""}{contact ? ` Questions? ${contact}` : ""}</p>
+
+        <p className="mt-2 text-label">
+          {quote.signedBy}, {niceDay(quote.answeredAt!)}.{" "}
+          {quote.status === "accepted"
+            ? paidDate
+              ? `Payment recorded — ${from} has everything needed to get started.`
+              : payUrl
+                ? `${from} can see this. Use the link below to pay or lock in your deposit.`
+                : `${from} can see this and will be in touch.`
+            : ""}
+          {contact ? ` Questions? ${contact}` : ""}
+        </p>
+
+        {quote.status === "accepted" && !paidDate && payUrl && (
+          <div className="mt-6 flex flex-wrap items-center gap-4 print:hidden">
+            <a
+              href={payUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-accent !px-7 !py-4 !text-base"
+            >
+              Pay now / Pay deposit <ArrowUpRight className="h-4 w-4" />
+            </a>
+          </div>
+        )}
       </div>
     );
 
@@ -56,7 +117,14 @@ export function QuoteAnswer({ quote, from, contact }: { quote: Omit<Quote, "cust
         <button type="button" className="btn btn-quiet !px-6 !py-4 !text-base" disabled={busy || preview} onClick={() => answer(false)}>No, thanks</button>
         <button type="button" className="ml-auto cursor-pointer text-sm text-label underline underline-offset-4" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
-      <p className="mt-4 text-sm text-muted">{preview ? "This is a preview, so the buttons are off." : <>Accepting tells {from} you want to go ahead. You don&rsquo;t pay anything here.</>}{contact && <> Questions? {contact}</>}</p>
+      <p className="mt-4 text-sm text-muted">
+        {preview
+          ? "This is a preview, so the buttons are off."
+          : payUrl
+            ? <>Accepting tells {from} you want to go ahead, and unlocks the payment link right here.</>
+            : <>Accepting tells {from} you want to go ahead. You don&rsquo;t pay anything here.</>}
+        {contact && <> Questions? {contact}</>}
+      </p>
       {error && <p className="bad mt-4" role="alert">{error}</p>}
     </form>
   );

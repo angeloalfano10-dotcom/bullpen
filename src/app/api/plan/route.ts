@@ -3,7 +3,7 @@ import { z } from "zod";
 import { launchDepartmentSprint } from "@/lib/ai";
 import { refundSpend, slowly, withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
-import { commit, refresh } from "@/lib/data";
+import { commit, currentOwnerKey, currentWorkspaceId, listWorkspaces, refresh, registerWorkspace } from "@/lib/data";
 import { SCALE_GOALS, START_GOALS } from "@/lib/goals";
 import { requireKey } from "@/lib/llm";
 import { CURRENCIES } from "@/lib/money";
@@ -114,7 +114,9 @@ export const POST = withUser(async (req, user) => {
         if (input.goal && state.business) state.business.goal = input.goal;
         save();
         await commit();
-        return view(user, await readVisits(user.id));
+        const wsId = currentWorkspaceId();
+        const [visits, workspaces] = await Promise.all([readVisits(user.id, 30, wsId), listWorkspaces(user.id, wsId)]);
+        return view(user, visits, workspaces);
       } catch (err) {
         await refundSpend();
         throw err;
@@ -153,11 +155,11 @@ export const POST = withUser(async (req, user) => {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "")
           .slice(0, 40) || "business";
-      const slug = old.page?.published ? old.page.slug : await claimSlug(wanted, user.id);
+      const slug = old.page?.published ? old.page.slug : await claimSlug(wanted, currentOwnerKey());
 
       await refresh();
       const state = getState();
-      const { billing, usage, customers, quotes, visits } = state;
+      const { billing, usage, customers, quotes, visits, outbox, autopilot } = state;
       const currency = plan.currency && VALID_CURRENCIES.has(plan.currency) ? plan.currency : state.currency;
       const now = new Date().toISOString();
 
@@ -182,6 +184,8 @@ export const POST = withUser(async (req, user) => {
         customers,
         quotes,
         visits,
+        outbox,
+        autopilot,
         currency,
         business: plan.business,
         fixes: plan.fixes,
@@ -194,6 +198,8 @@ export const POST = withUser(async (req, user) => {
 
       save();
       await commit();
+      const wsId = currentWorkspaceId();
+      await registerWorkspace(user.id, wsId, plan.business.name, mode);
 
       // Automatically launch all 4 departments (Sam, Marcus -> Maya, Elena) toward first dollar.
       // Included in onboarding — no extra action charge.
@@ -203,7 +209,11 @@ export const POST = withUser(async (req, user) => {
         console.error("Kickoff department sprint failed to launch:", err);
       }
 
-      return view(user, await readVisits(user.id));
+      const [mergedVisits, workspaces] = await Promise.all([
+        readVisits(user.id, 30, wsId),
+        listWorkspaces(user.id, wsId),
+      ]);
+      return view(user, mergedVisits, workspaces);
     } catch (err) {
       await refundSpend();
       throw err;

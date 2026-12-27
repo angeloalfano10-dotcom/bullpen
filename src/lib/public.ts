@@ -1,17 +1,52 @@
 // What strangers can do without an account: see a published page, send an enquiry, answer a quote.
-// Each address points to the account that owns it.
-import { blobs, hosted, runWithData } from "./data";
+// Each address points to the account (and workspace) that owns it.
+import fs from "node:fs";
+import path from "node:path";
+import { blobs, currentWorkspaceId, decodeOwner, encodeOwner, hosted, runWithData } from "./data";
+import { sendOwnerNotification } from "./email";
 import { LlmError } from "./llm";
 import { day, money, total } from "./money";
 import type { Customer } from "./state";
 import { getState, newId, save } from "./store";
 
-const ownerOf = async (key: string): Promise<string | null> => (hosted() ? await blobs().get(key, { type: "text" }) : "local");
+const localPointersFile = () => path.join(process.cwd(), ".data", "bullpen.pointers.json");
+
+function readLocalPointers(): Record<string, string> {
+  const file = localPointersFile();
+  if (!fs.existsSync(file)) return {};
+  try {
+    return (JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, string>) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalPointers(map: Record<string, string>): void {
+  const file = localPointersFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(map, null, 2));
+}
+
+function scopedOwner(userId: string): string {
+  return userId.includes("::") ? userId : encodeOwner(userId, currentWorkspaceId());
+}
+
+const ownerOf = async (key: string): Promise<string | null> => {
+  if (hosted()) return await blobs().get(key, { type: "text" });
+  return readLocalPointers()[key] ?? "local";
+};
 
 async function claim(key: string, userId: string): Promise<boolean> {
-  if (!hosted()) return true;
-  const taken = await blobs().set(key, userId, { onlyIfNew: true });
-  return taken.modified || (await ownerOf(key)) === userId;
+  const owner = scopedOwner(userId);
+  if (!hosted()) {
+    const map = readLocalPointers();
+    if (map[key] && map[key] !== owner) return false;
+    map[key] = owner;
+    writeLocalPointers(map);
+    return true;
+  }
+  const taken = await blobs().set(key, owner, { onlyIfNew: true });
+  return taken.modified || (await ownerOf(key)) === owner;
 }
 
 /** Reserve a page address, adding a number if someone else has it. Always claims the returned slug. */
@@ -33,11 +68,20 @@ export async function claimSlug(wanted: string, userId: string): Promise<string>
 
 export const claimQuote = (id: string, userId: string) => claim(`quote/${id}`, userId);
 
-/** Best-effort cleanup of slug/quote pointer blobs owned by this user. */
+/** Best-effort cleanup of slug/quote pointer blobs owned by this user/workspace. */
 async function release(key: string, userId: string): Promise<void> {
-  if (!hosted()) return;
+  const owner = scopedOwner(userId);
+  if (!hosted()) {
+    const map = readLocalPointers();
+    if (map[key] === owner || map[key] === userId) {
+      delete map[key];
+      writeLocalPointers(map);
+    }
+    return;
+  }
   try {
-    if ((await ownerOf(key)) === userId) await blobs().delete(key);
+    const existing = await ownerOf(key);
+    if (existing === owner || existing === userId) await blobs().delete(key);
   } catch {
     // Cleanup is best-effort.
   }
@@ -58,6 +102,10 @@ export const findPage = (slug: string) =>
     pro: getState().billing.pro,
   }));
 
+function visitPrefix(userId: string, wsId: string): string {
+  return wsId === "default" ? `visits/${userId}/` : `visits/${userId}__${wsId}/`;
+}
+
 /** Records a page visit without contending on the user's main state blob when hosted. */
 export async function countVisit(slug: string): Promise<boolean | null> {
   const owner = await ownerOf(`slug/${slug}`);
@@ -72,7 +120,8 @@ export async function countVisit(slug: string): Promise<boolean | null> {
       return true;
     });
   }
-  const key = `visits/${owner}/${today}`;
+  const { userId, wsId } = decodeOwner(owner);
+  const key = `${visitPrefix(userId, wsId)}${today}`;
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
       const entry = await blobs().getWithMetadata(key, { type: "text" });
@@ -87,10 +136,11 @@ export async function countVisit(slug: string): Promise<boolean | null> {
 }
 
 /** Reads per-day visit blobs for the last N days (hosted only; local uses state.visits directly). */
-export async function readVisits(userId: string, days = 30): Promise<Record<string, { count: number }>> {
+export async function readVisits(userId: string, days = 30, wsIdOverride?: string): Promise<Record<string, { count: number }>> {
   if (!hosted()) return {};
   const cutoff = day(-days);
-  const prefix = `visits/${userId}/`;
+  const wsId = wsIdOverride ?? currentWorkspaceId();
+  const prefix = visitPrefix(userId, wsId);
   try {
     const listed = await blobs().list({ prefix });
     const recent = listed.blobs.filter((b) => b.key.slice(prefix.length) > cutoff);
@@ -116,6 +166,11 @@ export interface Enquiry {
   message: string;
 }
 
+function appUrl(pathSuffix: string): string | undefined {
+  const base = process.env.URL?.trim();
+  return base ? `${base.replace(/\/$/, "")}${pathSuffix}` : undefined;
+}
+
 /** A visitor filled in the page: they become a customer, or an existing one gets in touch again. */
 export const addEnquiry = (slug: string, from: Enquiry) =>
   onPage(slug, () => {
@@ -126,14 +181,17 @@ export const addEnquiry = (slug: string, from: Enquiry) =>
     if (recent >= 200 || state.customers.length >= 5000) throw new LlmError("This page can't take more messages today. Please try tomorrow.", 429);
     const entry = { id: newId(), at, text: from.message ? `They wrote: ${from.message}` : "Got in touch through your page" };
     const known = state.customers.find((c) => c.email.toLowerCase() === email);
+    let customerId: string;
     if (known) {
       known.log = [...known.log, entry].slice(-100);
       known.phone ||= from.phone;
       known.need ||= from.message;
       if (known.stage !== "lost") known.followUp = day();
+      customerId = known.id;
     } else {
+      customerId = newId();
       const customer: Customer = {
-        id: newId(),
+        id: customerId,
         name: from.name,
         email,
         phone: from.phone,
@@ -147,6 +205,22 @@ export const addEnquiry = (slug: string, from: Enquiry) =>
       state.customers = [customer, ...state.customers];
     }
     save();
+
+    const notifyTo = state.business?.ownerEmail || state.business?.replyToEmail;
+    if (notifyTo) {
+      void sendOwnerNotification({
+        to: notifyTo,
+        subject: `New enquiry from ${from.name} · ${state.business?.name || "Bullpen"}`,
+        heading: `${from.name} just enquired on your page`,
+        lines: [
+          `Email: ${email}`,
+          from.phone ? `Phone: ${from.phone}` : "",
+          from.message ? `Message: ${from.message.slice(0, 500)}` : "They requested to get in touch.",
+        ],
+        actionUrl: appUrl(`/app/customers/${customerId}`),
+        actionLabel: "Reply in Bullpen",
+      });
+    }
     return true;
   });
 
@@ -162,7 +236,14 @@ async function onQuote<T>(id: string, work: (quote: ReturnType<typeof getState>[
 export const findQuote = (id: string) =>
   onQuote(id, ({ customerId, ...quote }) => {
     const state = getState();
-    return { quote, from: state.business?.name ?? "", contact: state.page?.contact ?? "", to: state.customers.find((c) => c.id === customerId)?.name ?? "" };
+    return {
+      quote,
+      from: state.business?.name ?? "",
+      contact: state.page?.contact ?? state.business?.replyToEmail ?? "",
+      to: state.customers.find((c) => c.id === customerId)?.name ?? "",
+      paymentLink: quote.paymentLink || state.business?.paymentLink || "",
+      paidAt: quote.paidAt,
+    };
   });
 
 const customerOf = (customerId: string) => getState().customers.find((c) => c.id === customerId);
@@ -185,21 +266,40 @@ export const answerQuote = (id: string, version: string, yes: boolean, name: str
   onQuote(id, (quote) => {
     if (quote.status !== "sent") throw new LlmError("This quote has already been answered.", 409);
     if (quote.updatedAt !== version) throw new LlmError("This quote has changed. Reload the page to see the latest one.", 409);
+    const state = getState();
     const at = new Date().toISOString();
     Object.assign(quote, { status: yes ? "accepted" : "declined", answeredAt: at, signedBy: name });
     const c = customerOf(quote.customerId);
+    const amountLabel = money(total(quote), quote.currency);
     if (c) {
-      addLog(c, `${yes ? "Accepted" : "Turned down"} your quote: ${quote.title}, ${money(total(quote), quote.currency)}`);
+      addLog(c, `${yes ? "Accepted" : "Turned down"} your quote: ${quote.title}, ${amountLabel}`);
       if (yes)
         Object.assign(c, {
           stage: "won",
           wonAt: at,
-          value: getState()
-            .quotes.filter((q) => q.customerId === c.id && q.status === "accepted" && q.currency === quote.currency)
+          value: state.quotes
+            .filter((q) => q.customerId === c.id && q.status === "accepted" && q.currency === quote.currency)
             .reduce((n, q) => n + total(q), 0),
         });
       c.followUp = day();
     }
     save();
+
+    const notifyTo = state.business?.ownerEmail || state.business?.replyToEmail;
+    if (notifyTo) {
+      void sendOwnerNotification({
+        to: notifyTo,
+        subject: `${yes ? "Quote accepted!" : "Quote declined"}: ${quote.title} (${amountLabel})`,
+        heading: yes ? `${name} accepted your ${amountLabel} quote!` : `${name} declined your quote`,
+        lines: [
+          `Quote: ${quote.title}`,
+          `Total: ${amountLabel}`,
+          c ? `Customer: ${c.name}${c.email ? ` (${c.email})` : ""}` : "",
+          yes ? "Follow up now or confirm payment." : "You can revise the quote and resend from Bullpen.",
+        ],
+        actionUrl: appUrl(`/app/quotes/${quote.id}`),
+        actionLabel: "Open quote",
+      });
+    }
     return true;
   });

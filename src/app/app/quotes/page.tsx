@@ -9,7 +9,7 @@ import { money, niceDay, total, totals } from "@/lib/money";
 import type { Quote } from "@/lib/state";
 
 const says = (q: Quote) =>
-  q.status === "accepted" ? `Accepted ${niceDay(q.answeredAt!)}` : q.status === "declined" ? "Turned down" : q.status === "draft" ? "Not sent yet" : q.openedAt ? `Opened ${niceDay(q.openedAt)}` : "Not opened yet";
+  q.paidAt ? `Paid ${niceDay(q.paidAt)}` : q.status === "accepted" ? `Accepted ${niceDay(q.answeredAt!)}` : q.status === "declined" ? "Turned down" : q.status === "draft" ? "Not sent yet" : q.openedAt ? `Opened ${niceDay(q.openedAt)}` : "Not opened yet";
 
 export default function Quotes() {
   const { state } = useApp();

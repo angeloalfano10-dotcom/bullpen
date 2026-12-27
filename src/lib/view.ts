@@ -1,7 +1,8 @@
-// What the browser is told: the saved data minus Stripe's ids, plus who you are and your allowance.
+// What the browser is told: the saved data minus Stripe's ids, plus who you are, your allowance, outbox, autopilot & workspaces.
 import type { Account } from "./auth";
 import { allowance, paymentsOn } from "./billing";
-import type { Mode } from "./state";
+import { emailConfigured } from "./email";
+import type { Mode, WorkspaceSummary } from "./state";
 import { getState } from "./store";
 
 function mergeVisits(
@@ -16,8 +17,12 @@ function mergeVisits(
   return merged;
 }
 
-export function view(user: Account, extraVisits?: Record<string, { count: number }>) {
-  const { billing, usage: _usage, site, visits, mode, sprint, ...state } = getState();
+export function view(
+  user: Account,
+  extraVisits?: Record<string, { count: number }>,
+  workspaces?: WorkspaceSummary[]
+) {
+  const { billing, usage: _usage, site, visits, mode, sprint, outbox, autopilot, ...state } = getState();
   const { used, limit } = allowance();
   const { text: _text, ...check } = site ?? { text: "" };
   const resolvedMode: Mode = mode === "start" ? "start" : "scale";
@@ -25,6 +30,10 @@ export function view(user: Account, extraVisits?: Record<string, { count: number
     ...state,
     mode: resolvedMode,
     sprint: sprint ?? null,
+    outbox: (outbox ?? []).slice(0, 50),
+    autopilot,
+    emailConfigured: emailConfigured(),
+    ...(workspaces ? { workspaces } : {}),
     visits: mergeVisits(visits, extraVisits),
     site: site ? (check as Omit<typeof site, "text">) : null,
     quota: { used, limit, pro: billing.pro },

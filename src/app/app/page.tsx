@@ -91,6 +91,7 @@ export default function Dashboard() {
   const [retryingId, setRetryingId] = React.useState("");
   const [copiedId, setCopiedId] = React.useState("");
   const [sendingId, setSendingId] = React.useState("");
+  const [directSendingId, setDirectSendingId] = React.useState("");
   const [cmdAgent, setCmdAgent] = React.useState<AgentId>("elena");
   const [cmdText, setCmdText] = React.useState("");
 
@@ -325,6 +326,20 @@ export default function Dashboard() {
     setSendingId("");
   };
 
+  const sendDirectEmail = async (c: Customer) => {
+    if (!c.draftMessage || !c.email || directSendingId === c.id) return;
+    setDirectSendingId(c.id);
+    await act({
+      type: "sendEmail",
+      customerId: c.id,
+      to: c.email,
+      toName: c.name,
+      subject: c.draftMessage.subject?.trim() || `Quick note from ${state.business?.name || "us"}`,
+      body: c.draftMessage.body,
+    });
+    setDirectSendingId("");
+  };
+
   const runTeamCommand = (prompt: string, target: AgentId = cmdAgent) => {
     const clean = prompt.trim();
     if (!clean) return;
@@ -379,6 +394,11 @@ export default function Dashboard() {
                 Site <span className="font-medium tabular-nums text-ink">{state.site.score}/100</span>
               </Link>
             )}
+
+            <Link href="/app/outbox" className="inline-flex items-center gap-1.5 rounded border border-line bg-surface px-2.5 py-1 text-label hover:border-strong hover:text-ink">
+              <span className={`h-1.5 w-1.5 rounded-full ${state.autopilot?.enabled ? "bg-accent" : "bg-muted"}`} aria-hidden="true" />
+              <span>{state.autopilot?.enabled ? "Autopilot ON" : "Set up Autopilot"}</span>
+            </Link>
           </div>
         </div>
 
@@ -470,10 +490,24 @@ export default function Dashboard() {
         <Link href="/app/customers" className="card group block p-5">
           <p className="text-xs text-muted group-hover:text-label">Revenue won</p>
           <p className="font-display mt-2 text-3xl leading-none tabular-nums">{money(sum.won, state.currency)}</p>
-          <p className="mt-3 flex items-center gap-1 text-xs text-muted">
-            <SlidingNumber value={wonCustomers.length} className="font-medium text-label" />
-            <span>{wonCustomers.length === 1 ? "client won" : "clients won"}</span>
-          </p>
+          {state.business?.monthlyGoal && state.business.monthlyGoal > 0 ? (
+            <div className="mt-3">
+              <div className="h-1 overflow-hidden rounded-full bg-line">
+                <div
+                  className="h-full bg-accent transition-all duration-500"
+                  style={{ width: `${Math.min(100, Math.round((sum.won / state.business.monthlyGoal) * 100))}%` }}
+                />
+              </div>
+              <p className="mt-1.5 text-xs text-muted tabular-nums">
+                {Math.min(100, Math.round((sum.won / state.business.monthlyGoal) * 100))}% of {money(state.business.monthlyGoal, state.currency)} goal
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 flex items-center gap-1 text-xs text-muted">
+              <SlidingNumber value={wonCustomers.length} className="font-medium text-label" />
+              <span>{wonCustomers.length === 1 ? "client won" : "clients won"}</span>
+            </p>
+          )}
         </Link>
 
         <Link href="/app/quotes" className="card group block p-5">
@@ -647,7 +681,15 @@ export default function Dashboard() {
                   <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm leading-relaxed text-label">{draft.body}</p>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
-                    {sendEmail ? (
+                    {sendEmail && state.emailConfigured ? (
+                      <button
+                        className="btn btn-accent !px-3.5 !py-1.5 !text-xs"
+                        disabled={directSendingId === c.id}
+                        onClick={() => void sendDirectEmail(c)}
+                      >
+                        <Send className="h-3.5 w-3.5" /> {directSendingId === c.id ? "Sending…" : "Send email now"}
+                      </button>
+                    ) : sendEmail ? (
                       <a
                         className="btn btn-accent !px-3.5 !py-1.5 !text-xs"
                         href={`mailto:${c.email}?subject=${encodeURIComponent(draft.subject ?? "")}&body=${encodeURIComponent(draft.body)}`}
@@ -680,11 +722,17 @@ export default function Dashboard() {
 
                     <button
                       className="btn btn-quiet !px-3 !py-1.5 !text-xs"
-                      disabled={sendingId === c.id}
+                      disabled={sendingId === c.id || directSendingId === c.id}
                       onClick={() => void markPitchSent(c)}
                     >
                       <Check className="h-3.5 w-3.5" /> {sendingId === c.id ? "Saving…" : "Mark sent"}
                     </button>
+
+                    {sendEmail && !state.emailConfigured && (
+                      <Link href="/app/outbox" className="text-xs text-muted underline underline-offset-4 hover:text-ink">
+                        Enable direct send
+                      </Link>
+                    )}
 
                     <Link href={`/app/customers/${c.id}`} className="ml-auto text-xs text-muted hover:text-ink hover:underline">
                       Edit

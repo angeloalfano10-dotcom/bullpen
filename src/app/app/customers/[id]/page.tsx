@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, Check, Copy, FileText, Mail, MessageCircle, Pencil } from "lucide-react";
+import { ArrowLeft, Check, Copy, FileText, Mail, MessageCircle, Pencil, Send } from "lucide-react";
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
 import { day, money, niceDay, total } from "@/lib/money";
@@ -123,7 +123,7 @@ export default function CustomerPage() {
 
 /** Maya drafts, you change it and send it from your own email or phone. Then it is kept in the history. */
 function Composer({ c }: { c: Customer }) {
-  const { act, reload } = useApp();
+  const { state, act, reload } = useApp();
   const [channel, setChannel] = React.useState<Channel>(() => c.draftMessage?.channel ?? (!c.email && c.phone ? "whatsapp" : "email"));
   const [intent, setIntent] = React.useState<Intent | "">("");
   const [wish, setWish] = React.useState("");
@@ -132,6 +132,8 @@ function Composer({ c }: { c: Customer }) {
   );
   const [autoDrafted, setAutoDrafted] = React.useState(() => Boolean(c.draftMessage));
   const [busy, setBusy] = React.useState(false);
+  const [sendingEmail, setSendingEmail] = React.useState(false);
+  const [sentNotice, setSentNotice] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState("");
   const first = c.log.every((l) => !l.text.startsWith("You wrote:"));
@@ -162,7 +164,7 @@ function Composer({ c }: { c: Customer }) {
   };
 
   const markSent = async () => {
-    if (!draft || busy) return;
+    if (!draft || busy || sendingEmail) return;
     setBusy(true);
     const ok = await act({ type: "contacted", id: c.id, text: draft.body.slice(0, 3000) });
     if (ok) {
@@ -172,6 +174,29 @@ function Composer({ c }: { c: Customer }) {
       setIntent("");
     }
     setBusy(false);
+  };
+
+  const sendDirect = async () => {
+    if (!draft || !c.email || busy || sendingEmail) return;
+    setSendingEmail(true);
+    setError("");
+    const ok = await act({
+      type: "sendEmail",
+      customerId: c.id,
+      to: c.email,
+      toName: c.name,
+      subject: draft.subject.trim() || `Note from ${state.business?.name || "us"}`,
+      body: draft.body,
+    });
+    setSendingEmail(false);
+    if (ok) {
+      setDraft(null);
+      setAutoDrafted(false);
+      setWish("");
+      setIntent("");
+      setSentNotice(true);
+      setTimeout(() => setSentNotice(false), 3000);
+    }
   };
 
   const whatsapp = c.phone.trim().startsWith("+") || c.phone.startsWith("00") ? c.phone.replace(/\D/g, "").replace(/^00/, "") : "";
@@ -199,6 +224,11 @@ function Composer({ c }: { c: Customer }) {
 
       {!draft ? (
         <div className="mt-4">
+          {sentNotice && (
+            <p className="mb-3 inline-flex items-center gap-1.5 text-sm text-accent" role="status">
+              <Check className="h-4 w-4" /> Sent from Bullpen and logged in history
+            </p>
+          )}
           <div className="flex flex-wrap gap-2" role="group" aria-label="Quick intents">
             {INTENTS.map((chip) => (
               <button
@@ -233,12 +263,22 @@ function Composer({ c }: { c: Customer }) {
             <textarea className="field mt-2 leading-relaxed" rows={Math.min(16, draft.body.split("\n").length + 4)} aria-label="Message" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
             {blank && <p className="mt-2 text-sm text-accent">Fill in the parts in [brackets] before you send it.</p>}
             <div className="mt-4 flex flex-wrap gap-2">
+              {channel === "email" && c.email && state.emailConfigured && (
+                <button className="btn btn-accent" disabled={sendingEmail || busy} onClick={sendDirect}>
+                  <Send className="h-4 w-4" /> {sendingEmail ? "Sending…" : "Send email from Bullpen"}
+                </button>
+              )}
               {c.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}><Mail className="h-4 w-4" /> Open in email</a>}
               {(whatsapp || channel === "whatsapp") && <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(draft.body)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>}
               <button className="btn btn-quiet" onClick={async () => { await navigator.clipboard.writeText(draft.body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}</button>
-              <button className="btn btn-accent sm:ml-auto" disabled={busy} onClick={markSent}><Check className="h-4 w-4" /> {busy ? "Saving…" : "I sent it"}</button>
+              <button className={`btn sm:ml-auto ${channel === "email" && c.email && state.emailConfigured ? "btn-quiet" : "btn-accent"}`} disabled={busy || sendingEmail} onClick={markSent}><Check className="h-4 w-4" /> {busy ? "Saving…" : "I sent it"}</button>
             </div>
-            <p className="mt-3 text-sm text-muted">It goes from your own email or phone. Once you press &ldquo;I sent it&rdquo;, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => { setDraft(null); setAutoDrafted(false); }}>Start over</button></p>
+            <p className="mt-3 text-sm text-muted">
+              {channel === "email" && c.email && !state.emailConfigured ? (
+                <>Want 1-click direct sending? <Link href="/app/outbox" className="underline underline-offset-4 hover:text-ink">Set up Outbox</Link>. </>
+              ) : null}
+              Once sent, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => { setDraft(null); setAutoDrafted(false); }}>Start over</button>
+            </p>
           </motion.div>
         </AnimatePresence>
       )}

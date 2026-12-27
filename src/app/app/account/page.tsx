@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, Plus } from "lucide-react";
 import { request, useApp } from "@/components/app";
 import { enter } from "@/components/fx";
 import { CURRENCIES } from "@/lib/money";
@@ -16,29 +16,57 @@ export default function AccountPage() {
   const { state, setState, act, redo } = useApp();
   const router = useRouter();
   const { account } = state;
+  const biz = state.business;
   const [busy, setBusy] = React.useState(false);
+  const [wsBusy, setWsBusy] = React.useState(false);
   const [error, setError] = React.useState("");
 
-  // Business details & currency form state
-  const [name, setName] = React.useState(state.business?.name ?? "");
-  const [pitch, setPitch] = React.useState(state.business?.pitch ?? "");
-  const [offer, setOffer] = React.useState(state.business?.offer ?? "");
-  const [location, setLocation] = React.useState(state.business?.location ?? "");
+  // Business manager settings form state
+  const [name, setName] = React.useState(biz?.name ?? "");
+  const [pitch, setPitch] = React.useState(biz?.pitch ?? "");
+  const [offer, setOffer] = React.useState(biz?.offer ?? "");
+  const [location, setLocation] = React.useState(biz?.location ?? "");
+  const [senderName, setSenderName] = React.useState(biz?.senderName ?? "");
+  const [replyToEmail, setReplyToEmail] = React.useState(biz?.replyToEmail ?? biz?.ownerEmail ?? "");
+  const [paymentLink, setPaymentLink] = React.useState(biz?.paymentLink ?? "");
+  const [bookingLink, setBookingLink] = React.useState(biz?.bookingLink ?? "");
+  const [monthlyGoal, setMonthlyGoal] = React.useState(biz?.monthlyGoal ? String(biz.monthlyGoal) : "");
   const [mode, setMode] = React.useState<Mode>(state.mode);
   const [currency, setCurrency] = React.useState(state.currency);
   const [savingBiz, setSavingBiz] = React.useState(false);
   const [savedBiz, setSavedBiz] = React.useState(false);
+
+  // Sync when switching workspaces.
+  React.useEffect(() => {
+    setName(state.business?.name ?? "");
+    setPitch(state.business?.pitch ?? "");
+    setOffer(state.business?.offer ?? "");
+    setLocation(state.business?.location ?? "");
+    setSenderName(state.business?.senderName ?? "");
+    setReplyToEmail(state.business?.replyToEmail ?? state.business?.ownerEmail ?? "");
+    setPaymentLink(state.business?.paymentLink ?? "");
+    setBookingLink(state.business?.bookingLink ?? "");
+    setMonthlyGoal(state.business?.monthlyGoal ? String(state.business.monthlyGoal) : "");
+    setMode(state.mode);
+    setCurrency(state.currency);
+  }, [state.business, state.mode, state.currency]);
 
   // Coming back from Stripe: ask for the new plan straight away.
   React.useEffect(() => {
     if (window.location.search.includes("upgraded")) void request<View>("/api/state?fresh=1").then(setState).catch(() => {});
   }, [setState]);
 
+  const parsedGoal = monthlyGoal.trim() ? Number(monthlyGoal) : undefined;
   const dirty =
-    name !== (state.business?.name ?? "") ||
-    pitch !== (state.business?.pitch ?? "") ||
-    offer !== (state.business?.offer ?? "") ||
-    location !== (state.business?.location ?? "") ||
+    name !== (biz?.name ?? "") ||
+    pitch !== (biz?.pitch ?? "") ||
+    offer !== (biz?.offer ?? "") ||
+    location !== (biz?.location ?? "") ||
+    senderName !== (biz?.senderName ?? "") ||
+    replyToEmail !== (biz?.replyToEmail ?? biz?.ownerEmail ?? "") ||
+    paymentLink !== (biz?.paymentLink ?? "") ||
+    bookingLink !== (biz?.bookingLink ?? "") ||
+    (parsedGoal ?? 0) !== (biz?.monthlyGoal ?? 0) ||
     mode !== state.mode ||
     currency !== state.currency;
 
@@ -47,9 +75,21 @@ export default function AccountPage() {
     setSavingBiz(true);
     setSavedBiz(false);
     setError("");
+    const goalNum = monthlyGoal.trim() && Number.isFinite(Number(monthlyGoal)) && Number(monthlyGoal) >= 0 ? Math.round(Number(monthlyGoal)) : null;
     const ok = await act({
       type: "updateBusiness",
-      business: { name: name.trim(), pitch: pitch.trim(), offer: offer.trim(), location: location.trim() },
+      business: {
+        name: name.trim(),
+        pitch: pitch.trim(),
+        offer: offer.trim(),
+        location: location.trim(),
+        senderName: senderName.trim(),
+        replyToEmail: replyToEmail.trim(),
+        ownerEmail: replyToEmail.trim(),
+        paymentLink: paymentLink.trim(),
+        bookingLink: bookingLink.trim(),
+        monthlyGoal: goalNum,
+      },
       currency,
       mode,
     });
@@ -76,6 +116,8 @@ export default function AccountPage() {
     window.location.assign("/");
   };
 
+  const workspaces = state.workspaces ?? [];
+
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <Link href="/app" className="inline-flex items-center gap-1.5 text-sm text-label hover:text-ink">
@@ -99,10 +141,10 @@ export default function AccountPage() {
         {!account.paymentsOn && <p className="mt-3 text-sm text-muted">Payments are not switched on yet.</p>}
       </motion.section>
 
-      {state.business && (
+      {biz && (
         <motion.form {...enter(1)} onSubmit={saveBusiness} className="card space-y-4 p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-2xl">Business details &amp; currency</h2>
+            <h2 className="text-2xl">Business manager &amp; currency</h2>
             {savedBiz && <span className="inline-flex items-center gap-1 text-sm text-accent"><Check className="h-4 w-4" /> Saved</span>}
           </div>
           <label className="label">Business name
@@ -114,9 +156,31 @@ export default function AccountPage() {
           <label className="label">Core offer
             <input maxLength={400} className="field mt-1.5" value={offer} onChange={(e) => setOffer(e.target.value)} placeholder="Your main service, product, or package" />
           </label>
-          <label className="label">Location
-            <input maxLength={120} className="field mt-1.5" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="City, country, or Online" />
-          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="label">Location
+              <input maxLength={120} className="field mt-1.5" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="City, country, or Online" />
+            </label>
+            <label className="label">Monthly revenue goal ({currency})
+              <input type="number" min={0} step="any" className="field mt-1.5" value={monthlyGoal} onChange={(e) => setMonthlyGoal(e.target.value)} placeholder="5000" />
+            </label>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="label">Sender name
+              <input maxLength={80} className="field mt-1.5" value={senderName} onChange={(e) => setSenderName(e.target.value)} placeholder={name || "Your name or brand"} />
+            </label>
+            <label className="label">Reply-To &amp; alert email
+              <input type="email" maxLength={200} className="field mt-1.5" value={replyToEmail} onChange={(e) => setReplyToEmail(e.target.value)} placeholder="you@yourdomain.com" />
+            </label>
+          </div>
+          <p className="text-xs text-muted">Used as Reply-To on outbound emails and for instant alerts when someone enquires on your page or accepts a quote.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="label">Default payment link
+              <input type="url" maxLength={300} className="field mt-1.5" value={paymentLink} onChange={(e) => setPaymentLink(e.target.value)} placeholder="https://buy.stripe.com/..." />
+            </label>
+            <label className="label">Booking link
+              <input type="url" maxLength={300} className="field mt-1.5" value={bookingLink} onChange={(e) => setBookingLink(e.target.value)} placeholder="https://cal.com/yourname" />
+            </label>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="label">Mode
               <select className="field mt-1.5" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
@@ -139,8 +203,50 @@ export default function AccountPage() {
       )}
 
       <motion.section {...enter(2)} className="card space-y-4 p-6">
-        <h2 className="text-2xl">Workspace</h2>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-2xl">Workspaces</h2>
+          <button
+            className="btn btn-quiet !px-3 !py-1.5 !text-xs"
+            disabled={wsBusy}
+            onClick={async () => {
+              setWsBusy(true);
+              if (await act({ type: "newWorkspace" })) router.push("/app");
+              setWsBusy(false);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" /> New business
+          </button>
+        </div>
+
+        {workspaces.length > 0 && (
+          <ul className="border-t border-line">
+            {workspaces.map((ws) => (
+              <li key={ws.id} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{ws.name || "Untitled business"}</p>
+                  <p className="text-xs text-muted">{ws.mode === "start" ? "Starting" : "Scaling"}</p>
+                </div>
+                {ws.active ? (
+                  <span className="text-xs text-accent">Active</span>
+                ) : (
+                  <button
+                    className="btn btn-quiet !px-3 !py-1.5 !text-xs"
+                    disabled={wsBusy}
+                    onClick={async () => {
+                      setWsBusy(true);
+                      await act({ type: "switchWorkspace", id: ws.id });
+                      setWsBusy(false);
+                    }}
+                  >
+                    Switch
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="min-w-0 flex-1">
             <p className="font-medium">Redo plan (keep customers &amp; quotes)</p>
             <p className="mt-0.5 text-sm text-muted">Start fresh with a new goal or business angle without losing your CRM or sent quotes.</p>
