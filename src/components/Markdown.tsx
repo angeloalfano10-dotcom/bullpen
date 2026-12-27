@@ -6,7 +6,7 @@ function inline(text: string): React.ReactNode[] {
   return parts.map((part, i) => {
     if (part.startsWith("`") && part.endsWith("`")) {
       return (
-        <code key={i} className="rounded bg-slate-100 px-1 py-0.5 text-[0.9em]">
+        <code key={i} className="rounded bg-white/10 px-1 py-0.5 text-[0.9em]">
           {part.slice(1, -1)}
         </code>
       );
@@ -16,7 +16,7 @@ function inline(text: string): React.ReactNode[] {
     const url = link?.[2] ?? (/^https?:\/\//.test(part) ? part : null);
     if (url) {
       return (
-        <a key={i} href={url} target="_blank" rel="noreferrer" className="break-all text-indigo-700 underline">
+        <a key={i} href={url} target="_blank" rel="noreferrer" className="break-all text-gold underline">
           {link?.[1] ?? part}
         </a>
       );
@@ -42,7 +42,7 @@ export function Markdown({ text }: { text: string }) {
       while (i < lines.length && !lines[i].startsWith("```")) code.push(lines[i++]);
       i++;
       blocks.push(
-        <pre key={key} className="overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">
+        <pre key={key} className="overflow-x-auto rounded-lg bg-black/60 p-3 text-xs leading-relaxed">
           {code.join("\n")}
         </pre>
       );
@@ -57,7 +57,7 @@ export function Markdown({ text }: { text: string }) {
             <thead>
               <tr>
                 {head.map((c, n) => (
-                  <th key={n} className="border-b border-slate-300 px-2 py-1.5 text-left font-semibold">
+                  <th key={n} className="border-b border-white/20 px-2 py-1.5 text-left font-semibold">
                     {inline(c)}
                   </th>
                 ))}
@@ -67,7 +67,7 @@ export function Markdown({ text }: { text: string }) {
               {rows.map((r, n) => (
                 <tr key={n}>
                   {r.map((c, m) => (
-                    <td key={m} className="border-b border-slate-100 px-2 py-1.5 align-top">
+                    <td key={m} className="border-b border-white/10 px-2 py-1.5 align-top">
                       {inline(c)}
                     </td>
                   ))}
@@ -79,7 +79,7 @@ export function Markdown({ text }: { text: string }) {
       );
     } else if (/^#{1,6}\s/.test(line)) {
       blocks.push(
-        <p key={key} className="pt-1 font-semibold text-slate-900">
+        <p key={key} className="pt-1 font-semibold text-gold">
           {inline(line.replace(/^#+\s/, ""))}
         </p>
       );
@@ -100,7 +100,7 @@ export function Markdown({ text }: { text: string }) {
         </Tag>
       );
     } else if (/^\s*(---|\*\*\*)\s*$/.test(line)) {
-      blocks.push(<hr key={key} className="border-slate-200" />);
+      blocks.push(<hr key={key} className="border-white/10" />);
       i++;
     } else if (!line.trim()) {
       i++;

@@ -4,9 +4,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { Flag, Globe, Inbox, Users } from "lucide-react";
 import { progress } from "@/lib/quests";
 import type { State } from "@/lib/state";
+import { Backdrop, Celebrate, CountUp, enter, Ring, spring } from "./fx";
 import { Setup } from "./setup";
 
 export async function request<T>(url: string, body?: unknown): Promise<T> {
@@ -35,6 +37,15 @@ const NAV = [
 ];
 
 export function AppFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <Backdrop />
+      <Frame>{children}</Frame>
+    </MotionConfig>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [state, setState] = React.useState<State | null>(null);
   const [error, setError] = React.useState("");
@@ -60,7 +71,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [running, reload]);
 
-  // Celebrate progress, briefly.
   const stats = state ? progress(state) : null;
   React.useEffect(() => {
     if (!stats) return;
@@ -69,7 +79,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   }, [stats?.xp]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (!gained) return;
-    const timer = setTimeout(() => setGained(0), 2600);
+    const timer = setTimeout(() => setGained(0), 2400);
     return () => clearTimeout(timer);
   }, [gained]);
 
@@ -93,7 +103,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             <button className="btn mt-4" onClick={() => location.reload()}>Try again</button>
           </div>
         ) : (
-          <p className="busy text-sm">Opening your workspace…</p>
+          <motion.p {...enter()} className="font-display title text-4xl">Bullpen</motion.p>
         )}
       </div>
     );
@@ -107,46 +117,46 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   return (
     <Context.Provider value={value}>
       <div className="min-h-dvh md:flex">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
-          <p className="font-display px-2 text-2xl">Bullpen</p>
-          <p className="mt-1 truncate px-2 text-sm text-muted">{state.business.name}</p>
-          <nav className="mt-6 space-y-1">
-            {NAV.map(({ href, label, icon: Icon }) => (
-              <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${path === href ? "bg-ink text-white" : "text-muted hover:bg-paper hover:text-ink"}`}>
-                <Icon className="h-4 w-4" />
-                <span className="flex-1">{label}</span>
-                {href === "/work" && ready > 0 && <span className="rounded-full bg-gold-soft px-2 text-xs text-gold">{ready}</span>}
-              </Link>
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-night/60 p-4 backdrop-blur-xl md:sticky md:top-0 md:flex md:h-dvh">
+          <p className="font-display title px-3 text-3xl">Bullpen</p>
+          <p className="mt-0.5 truncate px-3 text-sm text-muted">{state.business.name}</p>
+          <nav className="mt-8 space-y-1">
+            {NAV.map(({ href, label, icon: Icon }, i) => (
+              <motion.div key={href} {...enter(i)}>
+                <Link href={href} aria-current={path === href ? "page" : undefined}
+                  className={`group relative flex items-center gap-3 rounded-full px-4 py-3 text-sm transition-colors ${path === href ? "text-[#191105]" : "text-muted hover:text-ink"}`}>
+                  {path === href && <motion.span layoutId="nav" transition={spring} className="absolute inset-0 rounded-full bg-gradient-to-br from-[#f6dca6] to-[#c4924a] shadow-[0_10px_30px_-10px_rgba(226,185,111,0.7)]" />}
+                  <Icon className="relative h-4 w-4 transition-transform duration-300 group-hover:-rotate-12 group-hover:scale-125" />
+                  <span className="relative flex-1 font-medium">{label}</span>
+                  {href === "/work" && ready > 0 && <span className="relative rounded-full bg-gold-soft px-2 text-xs text-gold">{ready}</span>}
+                </Link>
+              </motion.div>
             ))}
           </nav>
           <Level stats={stats} className="mt-auto" />
         </aside>
 
-        <div className="min-w-0 flex-1 pb-24 md:pb-0">
-          <div className="border-b border-line bg-white px-4 py-3 md:hidden">
+        <div className="min-w-0 flex-1 pb-28 md:pb-0">
+          <div className="border-b border-line bg-night/60 px-4 py-3 backdrop-blur-xl md:hidden">
             <Level stats={stats} />
           </div>
-          <main className="mx-auto max-w-4xl px-4 py-6 md:px-8 md:py-10">
+          <main className="mx-auto max-w-4xl px-4 py-6 md:px-10 md:py-12">
             {error && <p className="bad mb-4" role="alert">{error}</p>}
-            {children}
+            <motion.div key={path} {...enter()}>{children}</motion.div>
           </main>
         </div>
 
-        <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-line bg-white md:hidden">
+        <nav className="fixed inset-x-3 bottom-3 z-20 grid grid-cols-4 rounded-full border border-line bg-night/80 p-1 backdrop-blur-xl md:hidden">
           {NAV.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-2.5 text-xs ${path === href ? "text-ink" : "text-muted"}`}>
-              <Icon className="h-5 w-5" />
-              {label}
+            <Link key={href} href={href} className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] ${path === href ? "text-gold" : "text-muted"}`}>
+              {path === href && <motion.span layoutId="tab" transition={spring} className="absolute inset-0 rounded-full bg-gold-soft" />}
+              <Icon className="relative h-5 w-5" />
+              <span className="relative">{label}</span>
             </Link>
           ))}
         </nav>
 
-        {gained > 0 && (
-          <div role="status" className="pop fixed top-5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm text-white shadow-lg">
-            Step complete <span className="ml-2 text-[#e7c67a]">+{gained} XP</span>
-          </div>
-        )}
+        <AnimatePresence>{gained > 0 && <Celebrate xp={gained} />}</AnimatePresence>
       </div>
     </Context.Provider>
   );
@@ -154,15 +164,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
 function Level({ stats, className = "" }: { stats: ReturnType<typeof progress>; className?: string }) {
   return (
-    <div className={`px-2 ${className}`}>
-      <div className="flex items-baseline justify-between text-sm">
-        <span className="font-medium">Level {stats.level} · {stats.name}</span>
-        <span className="text-gold tabular-nums">{stats.xp} XP</span>
+    <div className={`flex items-center gap-3 px-2 ${className}`}>
+      <Ring fill={stats.fill} size={54}><span className="font-display text-xl">{stats.level}</span></Ring>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{stats.name}</p>
+        <p className="text-xs text-muted tabular-nums">
+          <span className="text-gold"><CountUp value={stats.xp} /> XP</span>
+          {stats.toNext ? ` · ${stats.toNext} to next` : " · top level"}
+        </p>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
-        <div className="fill h-full rounded-full bg-gold" style={{ width: `${Math.round(stats.fill * 100)}%` }} />
-      </div>
-      <p className="mt-1.5 text-xs text-muted">{stats.toNext ? `${stats.toNext} XP to the next level` : "Top level"}</p>
     </div>
   );
 }
