@@ -36,7 +36,7 @@ export function PageView({ page, slug }: { page: Page; slug?: string }) {
         <form onSubmit={join} className="mx-auto mt-8 flex max-w-sm flex-wrap gap-2">
           <input type="email" required={Boolean(slug)} aria-label="Your email" placeholder="you@example.com" className="field min-w-0 flex-1" value={email} onChange={(e) => setEmail(e.target.value)} />
           <input tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={trap} onChange={(e) => setTrap(e.target.value)} />
-          <button className="btn" disabled={status === "busy"}>{page.button || "Get early access"}</button>
+          <button className="btn" disabled={status === "busy"}>{page.button || "Get a free sample"}</button>
         </form>
       )}
       {error && <p className="bad mx-auto mt-3 max-w-sm">{error}</p>}

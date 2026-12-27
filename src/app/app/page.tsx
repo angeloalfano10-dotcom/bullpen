@@ -30,7 +30,7 @@ export default function Plan() {
 
   return (
     <>
-      <h1 className="text-4xl leading-tight md:text-6xl"><TextReveal as="span" text="Your first dollar" stagger={90} /></h1>
+      <h1 className="text-4xl leading-tight md:text-6xl"><TextReveal as="span" text="Your first paying client" stagger={90} /></h1>
       <p className="mt-2 text-muted">{current ? `${done} of ${QUESTS.length} done. Next: ${current.title.toLowerCase()}.` : "Every step is done. Do it again."}</p>
       <div className="mt-6 h-px bg-line">
         <motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${(done / QUESTS.length) * 100}%` }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />

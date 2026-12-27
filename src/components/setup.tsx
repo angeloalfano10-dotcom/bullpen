@@ -1,36 +1,57 @@
 "use client";
 
-// First run: one idea at a time. Say yes, or ask for another.
+// First run: say where you live, get three new ideas with a rating each, pick one.
 import * as React from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import type { Idea } from "@/lib/ideas";
-import { STARTERS } from "@/lib/starter-ideas";
 import type { View } from "@/lib/view";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
+import { enter } from "./fx";
 import { ThemeToggle } from "./theme";
 
-type Choice = Pick<Idea, "name" | "pitch" | "offer" | "price" | "points"> & { why?: string };
-
-const shuffled = <T,>(list: T[]) => list.map((item) => [Math.random(), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+const SAVED = "bullpen-ideas";
 
 export function Setup() {
   const { setState } = useApp();
-  const [ideas, setIdeas] = React.useState<Choice[]>(() => shuffled(STARTERS));
-  const [at, setAt] = React.useState(0);
-  const [mode, setMode] = React.useState<"pick" | "likes" | "own">("pick");
-  const [likes, setLikes] = React.useState("");
-  const [name, setName] = React.useState("");
-  const [offer, setOffer] = React.useState("");
+  const [town, setTown] = React.useState("");
+  const [country, setCountry] = React.useState("");
+  const [interest, setInterest] = React.useState("");
+  const [ideas, setIdeas] = React.useState<Idea[]>([]);
+  const [open, setOpen] = React.useState("");
   const [busy, setBusy] = React.useState<"" | "start" | "write">("");
   const [error, setError] = React.useState("");
-  const idea = ideas[at % ideas.length];
 
-  const choose = async (i: Choice) => {
+  // Keep the ideas through a refresh, so it doesn't cost another go.
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SAVED) || "null");
+      if (saved) (setTown(saved.town), setCountry(saved.country), setInterest(saved.interest), setIdeas(saved.ideas));
+    } catch {}
+  }, []);
+
+  const write = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    setBusy("write");
+    setError("");
+    try {
+      const result = await request<{ ideas: Idea[] }>("/api/ideas", { town, country, interest });
+      setIdeas(result.ideas);
+      setOpen("");
+      sessionStorage.setItem(SAVED, JSON.stringify({ town, country, interest, ideas: result.ideas }));
+      window.scrollTo(0, 0);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy("");
+  };
+
+  const choose = async (idea: Idea) => {
     setBusy("start");
     setError("");
     try {
-      setState(await request<View>("/api/setup", { idea: { name: i.name, pitch: i.pitch, offer: i.offer, price: i.price, points: i.points } }));
+      setState(await request<View>("/api/setup", { idea, town, country }));
+      sessionStorage.removeItem(SAVED);
       window.scrollTo(0, 0);
     } catch (err) {
       setError((err as Error).message);
@@ -38,22 +59,9 @@ export function Setup() {
     }
   };
 
-  const write = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy("write");
-    setError("");
-    try {
-      const { ideas: written } = await request<{ ideas: Idea[] }>("/api/ideas", { likes });
-      setIdeas((old) => [...written, ...old]);
-      setAt(0);
-      setMode("pick");
-    } catch (err) {
-      setError((err as Error).message);
-    }
-    setBusy("");
-  };
-
   const link = "cursor-pointer underline underline-offset-4 hover:text-ink";
+  const loader = busy === "write" && <div className="mt-6 flex justify-center"><ThinkingLoader phases={["Looking at your area", "Thinking of ideas", "Throwing out weak ones", "Rating the best three"]} interval={5000} /></div>;
+
   return (
     <main className="flex min-h-dvh flex-col px-5 py-6">
       <header className="flex items-center justify-between">
@@ -64,49 +72,52 @@ export function Setup() {
         </div>
       </header>
 
-      <div className="m-auto w-full max-w-md py-10 text-center">
-        {mode === "pick" && (
-          <>
-            <h1 className="text-3xl text-muted">How about this?</h1>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div key={idea.name} initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.18 }} className="card mt-6 px-7 py-12" aria-live="polite">
-                <h2 className="text-5xl">{idea.name}</h2>
-                <p className="mx-auto mt-4 max-w-xs text-lg text-muted">{idea.pitch}</p>
-                <p className="mt-6 text-xl">Charge {idea.price}</p>
-                {idea.why && <p className="mx-auto mt-4 max-w-xs border-t border-line pt-4 text-sm text-muted">Why they pay: {idea.why}</p>}
-              </motion.div>
-            </AnimatePresence>
-            <button className="btn mt-5 w-full !py-4 !text-base" disabled={Boolean(busy)} onClick={() => choose(idea)}>Yes, start this</button>
-            <button className="btn btn-quiet mt-3 w-full !py-4 !text-base" disabled={Boolean(busy)} onClick={() => setAt(at + 1)}>Show me another</button>
-            <p className="mt-6 text-sm text-muted">
-              <button className={link} onClick={() => setMode("likes")}>Make it about something I like</button>
-              <span className="mx-3" aria-hidden>or</span>
-              <button className={link} onClick={() => setMode("own")}>use my own idea</button>
-            </p>
-          </>
-        )}
-
-        {mode === "likes" && (
-          <form onSubmit={write}>
-            <h1 className="text-4xl">What do you like?</h1>
-            <input autoFocus required aria-label="Something you like" maxLength={400} className="field mt-6 text-center" value={likes} onChange={(e) => setLikes(e.target.value)} placeholder="Football, cooking, dogs…" />
-            <button className="btn mt-3 w-full !py-4 !text-base" disabled={Boolean(busy)}>Show me ideas</button>
-            {busy === "write" && <div className="mt-5 flex justify-center"><ThinkingLoader phases={["Thinking about you", "Writing ideas"]} interval={5000} /></div>}
-          </form>
-        )}
-
-        {mode === "own" && (
-          <form className="space-y-4 text-left" onSubmit={(e) => { e.preventDefault(); void choose({ name, offer, pitch: offer, price: "", points: [] }); }}>
-            <h1 className="text-center text-4xl">Your idea</h1>
-            <label className="label">Name<input autoFocus className="field mt-1.5" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <label className="label">What will people get?<textarea className="field mt-1.5" required rows={3} maxLength={300} value={offer} onChange={(e) => setOffer(e.target.value)} /></label>
-            <button className="btn w-full !py-4 !text-base" disabled={Boolean(busy)}>Start</button>
-          </form>
-        )}
-
-        {mode !== "pick" && <button className={`mt-6 text-sm text-muted ${link}`} onClick={() => { setMode("pick"); setError(""); }}>Back</button>}
-        {error && <p className="bad mt-5" role="alert">{error}</p>}
-      </div>
+      {ideas.length === 0 ? (
+        <form onSubmit={write} className="m-auto w-full max-w-sm py-10">
+          <h1 className="text-center text-4xl">Where do you live?</h1>
+          <p className="mt-2 text-center text-muted">Your ideas are made for the businesses around you.</p>
+          <label className="label mt-7">Town or city<input autoFocus required maxLength={80} autoComplete="address-level2" className="field mt-1.5" value={town} onChange={(e) => setTown(e.target.value)} /></label>
+          <label className="label mt-4">Country<input required maxLength={80} autoComplete="country-name" className="field mt-1.5" value={country} onChange={(e) => setCountry(e.target.value)} /></label>
+          <label className="label mt-4">Something you like (optional)<input maxLength={200} className="field mt-1.5" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="Food, cars, football…" /></label>
+          <button className="btn mt-6 w-full !py-4 !text-base" disabled={Boolean(busy)}>Get my 3 ideas</button>
+          {loader}
+          {error && <p className="bad mt-5" role="alert">{error}</p>}
+        </form>
+      ) : (
+        <div className="mx-auto w-full max-w-xl py-10">
+          <h1 className="text-center text-4xl">Pick one</h1>
+          <p className="mt-2 text-center text-muted">For {town}. Ratings are the AI&rsquo;s own estimate, not a promise.</p>
+          {ideas.map((idea, i) => (
+            <motion.article key={idea.name} {...enter(i * 2)} className="card mt-4 p-6">
+              <div className="flex items-start justify-between gap-4">
+                <h2 className="text-3xl">{idea.name}</h2>
+                <p className="shrink-0 text-right"><span className="font-display text-4xl">{idea.viability}</span><span className="text-muted">/10</span><span className="block text-xs text-muted">viability</span></p>
+              </div>
+              <div className="mt-2 h-px bg-line"><motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${idea.viability * 10}%` }} transition={{ duration: 0.9, delay: 0.2 }} /></div>
+              <p className="mt-4 text-lg">{idea.pitch}</p>
+              <p className="mt-2">{idea.price}</p>
+              <p className="mt-2 text-sm text-muted">Risk: {idea.risk}</p>
+              {open === idea.name && (
+                <dl className="mt-4 space-y-3 border-t border-line pt-4 text-sm">
+                  {([["Who buys", idea.whoBuys], ["What they get", idea.whatTheyGet], ["Free sample to make", idea.freeSample], ["Message to send", idea.messageToSend], ["First 60 days", idea.sixtyDayPath]] as const).map(([term, value]) => (
+                    <div key={term}><dt className="font-medium">{term}</dt><dd className="text-muted">{value}</dd></div>
+                  ))}
+                </dl>
+              )}
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <button className="btn" disabled={Boolean(busy)} onClick={() => choose(idea)}>Start this one</button>
+                <button className={`text-sm text-muted ${link}`} aria-expanded={open === idea.name} onClick={() => setOpen(open === idea.name ? "" : idea.name)}>{open === idea.name ? "Less" : "How it works"}</button>
+              </div>
+            </motion.article>
+          ))}
+          <div className="mt-6 flex flex-wrap justify-center gap-4 text-sm text-muted">
+            <button className={link} disabled={Boolean(busy)} onClick={() => write()}>Give me 3 different ones</button>
+            <button className={link} onClick={() => { setIdeas([]); sessionStorage.removeItem(SAVED); }}>Change my town</button>
+          </div>
+          {loader}
+          {error && <p className="bad mt-5" role="alert">{error}</p>}
+        </div>
+      )}
     </main>
   );
 }

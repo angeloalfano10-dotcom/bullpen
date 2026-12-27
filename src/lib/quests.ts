@@ -1,4 +1,4 @@
-// The plan to a first dollar. A step only counts when something real happened.
+// The plan to a first paying client. A step only counts when something real happened.
 import type { AgentId, State } from "./state";
 
 export interface Quest {
@@ -13,20 +13,20 @@ export interface Quest {
 
 export const QUESTS: Quest[] = [
   { id: "business", title: "Choose your idea", why: "Everything else builds on it.", kind: "setup" },
-  { id: "offer", title: "Settle your offer", why: "People pay for one clear thing at one clear price.", kind: "task", agent: "elena",
-    brief: "Write a one-page offer: who it is for, the problem, exactly what version one does, the price, and a one-sentence pitch." },
-  { id: "page", title: "Publish your page", why: "Collect emails before you build, to see if anyone wants it.", kind: "publish" },
-  { id: "build", title: "Get your build instructions", why: "Paste them into an AI app builder and it makes the first version.", kind: "task", agent: "sam",
-    brief: "Write a ready-to-paste prompt for an AI app builder (such as Lovable, Bolt or Claude Code) that builds version one of this product: who it is for, the screens, the data, sign-in, payment, and what to leave out. Put the prompt in one code block, then three short steps for using it." },
-  { id: "ship", title: "Build the first version", why: "Small and working beats big and unfinished.", kind: "you" },
-  { id: "prospects", title: "Find where your users are", why: "Go where they already talk.", kind: "task", agent: "marcus",
-    brief: "Find up to 10 real online places (communities, forums, groups, directories, newsletters) where people who need this gather. For each give the name, why it fits, the rules about promoting, and the source link. List only what you found in search results." },
-  { id: "outreach", title: "Write your launch post", why: "Short, honest and about their problem.", kind: "task", agent: "maya",
-    brief: "Write a short launch post in three lengths, plus a friendly direct message. Use [square brackets] for anything the owner must fill in." },
-  { id: "flyer", title: "Make a launch graphic", why: "Posts with a picture get seen.", kind: "flyer" },
-  { id: "send", title: "Post it in three places", why: "Nothing happens until someone sees it.", kind: "you" },
-  { id: "signup", title: "Get your first signup", why: "A real person wants it.", kind: "signup" },
-  { id: "dollar", title: "Earn your first dollar", why: "Now it is a business.", kind: "you" },
+  { id: "offer", title: "Settle your offer", why: "A shop owner should get it in one sentence.", kind: "task", agent: "elena",
+    brief: "Write a one-page offer: which local businesses it is for, exactly what they get each month, the price in local currency, and a one-sentence pitch. Keep it plain." },
+  { id: "build", title: "Learn to make your sample", why: "Owners buy what they can see.", kind: "task", agent: "sam",
+    brief: "Write simple step-by-step instructions for making the free sample for one business in under 45 minutes using only public information: which free AI tools to open, the exact prompts to paste (in code blocks), and what the finished sample should look like." },
+  { id: "ship", title: "Make your first sample", why: "Pick one real business and do it.", kind: "you" },
+  { id: "page", title: "Publish your page", why: "Somewhere owners can check you out and ask for a sample.", kind: "publish" },
+  { id: "prospects", title: "Find 30 businesses", why: "Real ones, near you.", kind: "task", agent: "marcus",
+    brief: "Find up to 30 real local businesses in the owner's town that fit this offer. For each give the name, type, what looks weak in their public online presence, and the source link. List only what you found in search results; if you find fewer, say so." },
+  { id: "outreach", title: "Get your messages", why: "Short, friendly, no pushing.", kind: "task", agent: "maya",
+    brief: "Write the first message to send with a free sample, a gentle follow-up, and replies to 'how much?' and 'not now'. Suit the channel owners in this country answer. Use [square brackets] for anything the owner must fill in." },
+  { id: "flyer", title: "Make a graphic", why: "Something good-looking to post or print.", kind: "flyer" },
+  { id: "send", title: "Send 10 samples", why: "Nothing happens until someone sees it.", kind: "you" },
+  { id: "signup", title: "Get your first enquiry", why: "Someone leaves their email on your page.", kind: "signup" },
+  { id: "dollar", title: "Get your first paying client", why: "Now it is a business.", kind: "you" },
 ];
 
 /** Works on saved data or the copy the browser gets. */

@@ -19,8 +19,10 @@ function systemPrompt(state: State, id: AgentId): string {
     .map((t) => `### ${t.title}\n${t.result!.slice(0, 1200)}`)
     .join("\n\n");
   return [
-    `You are ${me.name}, ${me.role.toLowerCase()} on a small AI team helping someone run an online business from home. ${me.does}`,
+    `You are ${me.name}, ${me.role.toLowerCase()} on a small AI team helping a beginner run a small business that sells to local businesses, working from home with AI tools. ${me.does}`,
     b ? `The business: "${b.name}". ${b.pitch} Offer: ${b.offer}` : "",
+    b?.town ? `The owner is in ${b.town}, ${b.country}. Use the local currency and the channels owners there answer.` : "",
+    b?.whoBuys ? `Who buys: ${b.whoBuys}. Price: ${b.price}. Free sample: ${b.freeSample} Monthly work: ${b.aiWorkflow} Where to find them: ${b.whereToFind} First message: ${b.messageToSend}` : "",
     state.page ? `Their web page is ${state.page.published ? "published" : "not published yet"}.` : "",
     "You can think, research and write finished drafts. You cannot send messages, publish, charge money or contact anyone, so never say you did.",
     "Never invent facts, numbers, names, contacts or links. If you do not know, say so.",

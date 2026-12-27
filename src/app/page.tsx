@@ -11,21 +11,21 @@ import { Backdrop } from "@/components/backdrop";
 import { enter } from "@/components/fx";
 import { ThemeToggle } from "@/components/theme";
 import { PLANS } from "@/lib/plans";
-import { STARTERS } from "@/lib/starter-ideas";
 import { TEAM } from "@/lib/team";
 
 const STEPS = [
-  ["Say yes to an idea", "See one idea at a time. Start it, or ask for another."],
-  ["Test it first", "Get a page that collects emails, so you learn whether people want it before you build."],
-  ["Build and launch", "Paste your instructions into an AI app builder, then post using the words and graphic made for you."],
+  ["Say where you live", "You get three fresh ideas for the businesses around you, each rated for how likely it is to work."],
+  ["Make a free sample", "Your AI team shows you how to make something a shop owner can see before they pay."],
+  ["Send it", "Get the list of businesses and the message to send, plus a page where owners can reach you."],
 ];
+const BUSINESSES = ["Cafés", "Barbers", "Salons", "Mechanics", "Gyms", "Cleaners", "Plumbers", "Florists", "Bakeries", "Restaurants", "Clinics", "Local shops"];
 const FAQ = [
-  ["Do I need to code?", "No. You get instructions to paste into an AI app builder. Some builders charge their own fee."],
-  ["Do I have to leave the house?", "No. Everything here is something you can do at a desk or on a sofa."],
+  ["Do I need to code?", "No. You make things with ordinary AI tools, following your team's steps. Some tools have their own fees."],
+  ["Do I have to leave the house?", "No. You find businesses online and message them."],
   ["Will I make money?", "Nobody can promise that. You get a clear plan and help with each step; the market decides."],
   ["Can I cancel?", "Yes, any time, from your Account screen."],
 ];
-const INCLUDES = { free: ["The full plan", "A public page that collects emails", "Launch graphics"], pro: ["Everything in Free", "Room to chat, research and rewrite as you go"] };
+const INCLUDES = { free: ["The full plan", "A public page that takes enquiries", "Launch graphics"], pro: ["Everything in Free", "Room to chat, research and rewrite as you go"] };
 
 export default function Home() {
   const steps = React.useRef<HTMLOListElement>(null);
@@ -53,7 +53,7 @@ export default function Home() {
 
         <section className="mx-auto flex min-h-[82dvh] max-w-5xl flex-col items-center justify-center px-5 text-center">
           <h1 className="text-6xl leading-[0.98] md:text-[7rem]"><TextReveal as="span" by="char" stagger={16} duration={600} text="A business you can run from your chair" /></h1>
-          <motion.p {...enter(14)} className="mt-7 max-w-lg text-lg text-muted md:text-xl">Pick an idea, find out if people want it, and launch it, with a team of AI helpers beside you.</motion.p>
+          <motion.p {...enter(14)} className="mt-7 max-w-lg text-lg text-muted md:text-xl">Get an idea for your town, show local businesses a free sample, and get paid, with AI doing most of the work.</motion.p>
           <motion.div {...enter(18)} className="mt-10 flex flex-wrap justify-center gap-3">
             <Link className="btn !px-7 !py-3.5 !text-base" href="/signup">Start free <ArrowRight className="h-4 w-4" /></Link>
             <a className="btn btn-quiet !px-7 !py-3.5 !text-base" href="#how">How it works</a>
@@ -62,7 +62,7 @@ export default function Home() {
 
         <section aria-hidden className="border-y border-line py-7">
           <motion.div className="flex w-max gap-14 whitespace-nowrap" animate={{ x: ["0%", "-50%"] }} transition={{ duration: 80, ease: "linear", repeat: Infinity }}>
-            {[...STARTERS, ...STARTERS].map((idea, i) => <span key={i} className="font-display text-4xl text-muted">{idea.name}</span>)}
+            {[...BUSINESSES, ...BUSINESSES].map((name, i) => <span key={i} className="font-display text-4xl text-muted">{name}</span>)}
           </motion.div>
         </section>
 

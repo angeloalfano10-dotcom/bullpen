@@ -5,6 +5,20 @@ export interface Business {
   name: string;
   pitch: string;
   offer: string;
+  /** The details that came with a suggested idea. */
+  price?: string;
+  town?: string;
+  country?: string;
+  whoBuys?: string;
+  whatTheyGet?: string;
+  whyTheyPay?: string;
+  freeSample?: string;
+  aiWorkflow?: string;
+  whereToFind?: string;
+  messageToSend?: string;
+  sixtyDayPath?: string;
+  risk?: string;
+  viability?: number;
 }
 
 export interface Task {

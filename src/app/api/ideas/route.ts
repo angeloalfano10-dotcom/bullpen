@@ -4,11 +4,15 @@ import { withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
 import { findIdeas } from "@/lib/ideas";
 
-const body = z.object({ likes: z.string().trim().max(400).default("") });
+const body = z.object({
+  town: z.string().trim().min(1).max(80),
+  country: z.string().trim().min(1).max(80),
+  interest: z.string().trim().max(200).default(""),
+});
 
 export const POST = withUser(async (req) => {
   const parsed = body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Keep it under 400 characters." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Tell us your town and country." }, { status: 400 });
   await spend();
 
   // Netlify drops a request that sends nothing for about 30 seconds, so send blank space

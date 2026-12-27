@@ -97,7 +97,7 @@ export default function Website() {
           )}
         </div>
         {state.signups.length === 0 ? (
-          <p className="mt-2 text-muted">Emails left on your published page show up here.</p>
+          <p className="mt-2 text-muted">Emails left on your published page show up here. Reply to them yourself.</p>
         ) : (
           <ul className="mt-3 max-h-64 divide-y divide-line overflow-y-auto">
             {[...state.signups].reverse().map((s) => <li key={s.email} className="flex justify-between gap-3 py-2 text-sm"><span className="truncate">{s.email}</span><span className="shrink-0 text-muted">{new Date(s.at).toLocaleDateString()}</span></li>)}
