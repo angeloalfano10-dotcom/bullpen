@@ -28,23 +28,38 @@ export async function POST(req: NextRequest) {
     }
 
     const { city, country, budget, mode, vibe, model, existingBusinessSummary } = parsed.data;
-    const result = await generateIdeas({
-      city,
-      country,
-      budget,
-      mode,
-      vibe: model || vibe,
-      existingBusinessSummary,
+    return keepAlive(async () => {
+      try {
+        const result = await generateIdeas({ city, country, budget, mode, vibe: model || vibe, existingBusinessSummary });
+        return { data: result, message: `Ranked 3 fast-cash ideas for ${result.city}, ${result.country}.` };
+      } catch (err) {
+        return { error: err instanceof LlmError ? err.message : "Failed to validate ideas" };
+      }
     });
-
-    return NextResponse.json({
-      data: result,
-      message: `Ranked 3 fast-cash ideas for ${result.city}, ${result.country}.`,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof LlmError ? err.message : "Failed to validate ideas", debug: (globalThis as any).__ideasDebug },
-      { status: err instanceof LlmError ? err.status : 500 }
-    );
+  } catch {
+    return NextResponse.json({ error: "Failed to validate ideas" }, { status: 500 });
   }
+}
+
+/**
+ * Netlify drops a request that has sent nothing after about 30 seconds, and ranking ideas can
+ * take longer. Send blank space (ignored by JSON) until the answer is ready.
+ */
+function keepAlive(work: () => Promise<unknown>): Response {
+  const encoder = new TextEncoder();
+  let timer: ReturnType<typeof setInterval>;
+  return new Response(
+    new ReadableStream({
+      async start(controller) {
+        controller.enqueue(encoder.encode(" "));
+        timer = setInterval(() => controller.enqueue(encoder.encode(" ")), 3000);
+        const result = await work();
+        clearInterval(timer);
+        controller.enqueue(encoder.encode(JSON.stringify(result)));
+        controller.close();
+      },
+      cancel: () => clearInterval(timer),
+    }),
+    { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
+  );
 }
