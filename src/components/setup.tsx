@@ -10,7 +10,7 @@ import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
 import { ThemeToggle } from "./theme";
 
-type Choice = Pick<Idea, "name" | "pitch" | "offer" | "price" | "points">;
+type Choice = Pick<Idea, "name" | "pitch" | "offer" | "price" | "points"> & { why?: string };
 
 const shuffled = <T,>(list: T[]) => list.map((item) => [Math.random(), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
 
@@ -72,7 +72,8 @@ export function Setup() {
               <motion.div key={idea.name} initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.18 }} className="card mt-6 px-7 py-12" aria-live="polite">
                 <h2 className="text-5xl">{idea.name}</h2>
                 <p className="mx-auto mt-4 max-w-xs text-lg text-muted">{idea.pitch}</p>
-                <p className="mt-6">Charge {idea.price}</p>
+                <p className="mt-6 text-xl">Charge {idea.price}</p>
+                {idea.why && <p className="mx-auto mt-4 max-w-xs border-t border-line pt-4 text-sm text-muted">Why they pay: {idea.why}</p>}
               </motion.div>
             </AnimatePresence>
             <button className="btn mt-5 w-full !py-4 !text-base" disabled={Boolean(busy)} onClick={() => choose(idea)}>Yes, start this</button>
