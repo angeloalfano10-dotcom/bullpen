@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { startTask } from "@/lib/ai";
-import { withData } from "@/lib/data";
-import { fail } from "@/lib/http";
+import { withUser } from "@/lib/api";
+import { spend } from "@/lib/billing";
+import { view } from "@/lib/view";
 import { LlmError } from "@/lib/llm";
 import { QUESTS } from "@/lib/quests";
 import { emptyState, type Task } from "@/lib/state";
@@ -29,8 +30,7 @@ const action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reset") }),
 ]);
 
-async function handle(req: NextRequest) {
-  try {
+export const POST = withUser(async (req: NextRequest, user) => {
     const parsed = action.safeParse(await req.json().catch(() => null));
     if (!parsed.success) throw new LlmError(parsed.error.issues[0]?.message ?? "That didn't work.", 400);
     const input = parsed.data;
@@ -42,13 +42,17 @@ async function handle(req: NextRequest) {
       if (!state.tasks.some((t) => t.quest === quest.id && t.status === "running")) {
         const at = new Date().toISOString();
         const task: Task = { id: newId(), agent: quest.agent, title: quest.title, brief: quest.brief, quest: quest.id, status: "proposed", createdAt: at, updatedAt: at };
+        await spend();
         state.tasks = [task, ...state.tasks.filter((t) => !(t.quest === quest.id && t.status === "failed"))];
         startTask(task);
       }
     } else if (input.type === "startTask") {
       const task = state.tasks.find((t) => t.id === input.id);
       if (!task) throw new LlmError("That task is gone.", 404);
-      if (task.status !== "running") startTask(task);
+      if (task.status !== "running") {
+        await spend();
+        startTask(task);
+      }
     } else if (input.type === "deleteTask") {
       state.tasks = state.tasks.filter((t) => t.id !== input.id);
     } else if (input.type === "tick") {
@@ -62,16 +66,11 @@ async function handle(req: NextRequest) {
       Object.assign(state.page, input.page, { points: input.page.points.filter(Boolean) });
     } else if (input.type === "publish") {
       if (!state.page) throw new LlmError("Choose your business first.", 400);
-      if (input.on && !state.page.contact) throw new LlmError("Add an email or phone number first, so people can reach you.", 400);
       state.page.published = input.on;
     } else {
-      Object.assign(state, emptyState());
+      const { billing, usage } = state;
+      Object.assign(state, emptyState(), { billing, usage });
     }
     save();
-    return NextResponse.json(state);
-  } catch (err) {
-    return fail(err);
-  }
-}
-
-export const POST = withData(handle);
+    return NextResponse.json(view(user));
+});

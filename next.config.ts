@@ -10,8 +10,9 @@ const nextConfig: NextConfig = {
   },
   // Old bookmarks from the previous layout.
   redirects: async () => [
-    { source: "/dashboard/:path*", destination: "/", permanent: false },
-    { source: "/new", destination: "/", permanent: false },
+    { source: "/dashboard/:path*", destination: "/app", permanent: false },
+    { source: "/new", destination: "/app", permanent: false },
+    { source: "/welcome", destination: "/", permanent: false },
   ],
 };
 

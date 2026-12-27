@@ -5,8 +5,8 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, MotionConfig } from "motion/react";
-import { Globe, Image as ImageIcon, Inbox, ListChecks, Users } from "lucide-react";
-import type { State } from "@/lib/state";
+import { CircleUser, Globe, Image as ImageIcon, Inbox, ListChecks, Users } from "lucide-react";
+import type { View as State } from "@/lib/view";
 import { Backdrop } from "./backdrop";
 import { enter, spring } from "./fx";
 import { ThemeToggle } from "./theme";
@@ -16,6 +16,7 @@ import { Setup } from "./setup";
 export async function request<T>(url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => null);
+  if (res.status === 401) window.location.assign("/login");
   if (!res.ok || !json || json.error) throw new Error(json?.error || "Something went wrong. Please try again.");
   return json as T;
 }
@@ -32,11 +33,12 @@ const Context = React.createContext<App | null>(null);
 export const useApp = () => React.useContext(Context)!;
 
 const NAV = [
-  { href: "/", label: "Plan", icon: ListChecks },
-  { href: "/team", label: "Team", icon: Users },
-  { href: "/work", label: "Work", icon: Inbox },
-  { href: "/website", label: "Website", icon: Globe },
-  { href: "/flyer", label: "Flyer", icon: ImageIcon },
+  { href: "/app", label: "Plan", icon: ListChecks },
+  { href: "/app/team", label: "Team", icon: Users },
+  { href: "/app/work", label: "Work", icon: Inbox },
+  { href: "/app/website", label: "Page", icon: Globe },
+  { href: "/app/flyer", label: "Graphic", icon: ImageIcon },
+  { href: "/app/account", label: "Account", icon: CircleUser },
 ];
 
 export function AppFrame({ children }: { children: React.ReactNode }) {
@@ -61,7 +63,11 @@ function Frame({ children }: { children: React.ReactNode }) {
   }, []);
 
   React.useEffect(() => {
-    void reload();
+    // Renews the sign-in if it has run out, then loads.
+    void import("@netlify/identity")
+      .then(({ getUser }) => getUser())
+      .catch(() => null)
+      .then(reload);
   }, [reload]);
 
   const running = state?.tasks.some((t) => t.status === "running");
@@ -98,7 +104,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   }
 
   const value = { state, setState, reload, act };
-  if (!state.business) return <Context.Provider value={value}><Setup /></Context.Provider>;
+  if (!state.business && path !== "/app/account") return <Context.Provider value={value}><Setup /></Context.Provider>;
 
   const ready = state.tasks.filter((t) => t.status === "proposed").length;
 
@@ -107,7 +113,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       <div className="min-h-dvh md:flex">
         <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface p-4 backdrop-blur-2xl md:sticky md:top-0 md:flex md:h-dvh">
           <p className="font-display px-3 text-3xl">Bullpen</p>
-          <p className="mt-0.5 truncate px-3 text-sm text-muted">{state.business.name}</p>
+          <p className="mt-0.5 truncate px-3 text-sm text-muted">{state.business?.name}</p>
           <nav className="mt-8 space-y-1">
             {NAV.map(({ href, label, icon: Icon }, i) => (
               <motion.div key={href} {...enter(i)}>
@@ -116,7 +122,7 @@ function Frame({ children }: { children: React.ReactNode }) {
                   {path === href && <motion.span layoutId="nav" transition={spring} className="absolute inset-0 rounded border border-line bg-night/60" />}
                   <Icon className="relative h-4 w-4" />
                   <span className="relative flex-1 font-medium">{label}</span>
-                  {href === "/work" && ready > 0 && <span className="relative text-xs text-muted">{ready}</span>}
+                  {href === "/app/work" && ready > 0 && <span className="relative text-xs text-muted">{ready}</span>}
                 </Link>
               </motion.div>
             ))}
@@ -132,7 +138,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        <nav className="fixed inset-x-3 bottom-3 z-20 grid grid-cols-5 rounded-lg border border-line bg-night/90 p-1 backdrop-blur-xl md:hidden">
+        <nav className="fixed inset-x-3 bottom-3 z-20 grid grid-cols-6 rounded-lg border border-line bg-night/90 p-1 backdrop-blur-xl md:hidden">
           {NAV.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] ${path === href ? "text-ink" : "text-muted"}`}>
               {path === href && <motion.span layoutId="tab" transition={spring} className="absolute inset-0 rounded bg-surface" />}

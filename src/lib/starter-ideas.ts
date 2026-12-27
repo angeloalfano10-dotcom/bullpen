@@ -1,26 +1,31 @@
-// Ready-made ideas that need no experience. Shown the moment a city is entered, with no waiting.
-// Prices are rough US starting points; the screen tells people to check locally.
+// Ready-made ideas that can all be built and run from a chair. Shown at once, with no waiting.
 import type { Idea } from "./ideas";
 
+export const TOPICS = ["Small businesses", "Creators", "Everyday life", "Learning", "Money", "Fun"] as const;
 export interface Starter extends Omit<Idea, "why"> {
-  cost: number;
-  car: boolean;
+  topic: (typeof TOPICS)[number];
 }
 
-const make = (name: string, pitch: string, offer: string, price: string, cost: number, car: boolean, firstWeek: string, points: string[]): Starter =>
-  ({ name, pitch, offer, price, cost, car, firstWeek, points });
+const make = (topic: Starter["topic"], name: string, pitch: string, offer: string, price: string, firstWeek: string, points: string[]): Starter =>
+  ({ topic, name, pitch, offer, price, firstWeek, points });
 
 export const STARTERS: Starter[] = [
-  make("Window Cleaning", "Clean windows for homes and small shops.", "Outside windows washed and frames wiped", "$45 per visit", 40, false, "Offer three nearby shops a first clean at half price.", ["Streak-free finish", "Before you open", "No contract"]),
-  make("Dog Walking", "Walk dogs for people who work long days.", "A 30 minute walk with a photo afterwards", "$18 per walk", 0, false, "Tell ten neighbours and post in the local pet group.", ["Same walker every time", "Photo after each walk", "Flexible days"]),
-  make("Yard Cleanup", "Rake, weed and haul away yard waste.", "Two hours of weeding, raking and bagging", "$60 per visit", 50, false, "Knock on doors with overgrown yards and quote on the spot.", ["Bags and tools included", "Same week booking", "Tidy finish"]),
-  make("Bin Cleaning", "Wash smelly trash bins on collection day.", "Both bins scrubbed, rinsed and deodorised", "$25 per visit", 150, true, "Leave flyers on one street the night before collection.", ["No more smell", "Done on bin day", "Monthly option"]),
-  make("Car Detailing", "Clean cars in the customer's own driveway.", "Vacuum, wipe down and hand wash", "$70 per car", 80, true, "Detail one friend's car and photograph before and after.", ["We come to you", "Inside and out", "About two hours"]),
-  make("Junk Removal", "Haul away what the trash truck will not take.", "Loading, hauling and drop-off of one truckload", "$95 per load", 0, true, "Check dump fees, then reply to people giving away furniture.", ["Same week pickup", "We do the lifting", "Price agreed first"]),
-  make("Pet Sitting", "Feed and check on pets while owners are away.", "A daily drop-in with food, water and updates", "$20 per visit", 0, false, "Ask friends with pets who is travelling this month.", ["Daily photo updates", "Pets stay at home", "Plants watered too"]),
-  make("Errand Runner", "Shopping and pickups for busy or older people.", "One hour of errands, receipts included", "$22 per hour", 0, true, "Put a card at a senior centre, library and pharmacy.", ["Groceries and pharmacy", "Friendly and reliable", "No subscription"]),
-  make("Phone and TV Help", "Patient help with phones, TVs and Wi-Fi.", "One visit to set up or fix one everyday problem", "$35 per visit", 0, false, "Offer a free first session at a community centre.", ["Plain English", "At your kitchen table", "No jargon"]),
-  make("Rental Turnovers", "Reset short-stay rentals between guests.", "Clean, fresh linens and a restock check", "$80 per turnover", 60, true, "Message five local hosts and offer one trial clean.", ["Photo report", "Same day turnaround", "Reliable timing"]),
-  make("Moving Helper", "An extra pair of hands on moving day.", "Three hours of packing, lifting and loading", "$90 per move", 0, false, "Post in local groups at the end of the month.", ["No truck needed", "Careful with your things", "Book by the hour"]),
-  make("Pressure Washing", "Blast grime off driveways and patios.", "One driveway or patio washed", "$120 per job", 200, true, "Borrow or rent a washer and do one before-and-after job.", ["Visible difference", "Done in an afternoon", "Free estimate"]),
+  make("Small businesses", "Booking Reminders", "Texts that stop salon clients forgetting appointments.", "Automatic reminders and one-tap rescheduling", "$19 a month", "Ask five salons how many no-shows they had last week.", ["Fewer no-shows", "Set up in minutes", "Clients reply to reschedule"]),
+  make("Creators", "Sponsor Tracker", "Keeps a creator's brand deals and payments in one place.", "Deals, due dates and unpaid invoices on one screen", "$12 a month", "Ask three creators how they track deals now.", ["Never miss a post date", "Chase late payments", "See your year"]),
+  make("Everyday life", "Meal Planner", "A week of dinners and a shopping list from your budget.", "A new plan and list every week", "$7 a month", "Make plans by hand for five friends and note what they swap.", ["Fits your budget", "One shopping list", "Swap any meal"]),
+  make("Learning", "Quiz Maker", "Tutors turn lesson notes into practice quizzes.", "Quizzes and progress for each student", "$12 a month", "Turn one tutor's notes into a quiz for free.", ["Made from your notes", "Marks itself", "See weak spots"]),
+  make("Money", "Invoice Chaser", "Polite, automatic follow-ups on unpaid invoices.", "Reminder emails that stop when you are paid", "$12 a month", "Ask freelancers who owes them money right now.", ["Get paid sooner", "No awkward emails", "Stops when paid"]),
+  make("Fun", "Clan Scheduler", "Gaming groups pick a time everyone can play.", "Polls, reminders and a shared calendar", "$6 a month", "Set it up free for one active gaming server.", ["No more guessing", "Time zones handled", "Automatic reminders"]),
+  make("Small businesses", "Review Replies", "Drafts replies to online reviews for busy restaurants.", "A ready reply for every new review", "$15 a month", "Offer to write ten replies free for one restaurant.", ["Reply in seconds", "Sounds like you", "Nothing posts without approval"]),
+  make("Creators", "Caption Desk", "Turns one video description into posts for every platform.", "Captions and tags in your own voice", "$10 a month", "Do a week of captions for one creator as a sample.", ["One input, many posts", "Your tone", "Saves an hour a day"]),
+  make("Everyday life", "Pet Records", "Vaccines, meds and vet notes for every pet.", "Records with reminders you can share with a vet", "$5 a month", "Ask in a pet group what people lose track of.", ["Never miss a dose", "Share with sitters", "Everything in one place"]),
+  make("Learning", "Flashcard Coach", "Flashcards from any notes, timed for exams.", "Daily cards planned around your exam date", "$6 a month", "Make a deck for one popular class and share it.", ["Paste your notes", "Ten minutes a day", "Ready by exam day"]),
+  make("Money", "Subscription Spotter", "Shows what you pay every month and what renews next.", "A list of renewals with warnings before each one", "$4 a month", "Help five people list theirs and add up the total.", ["No surprise charges", "Cancel in time", "See the yearly cost"]),
+  make("Fun", "Niche Job Board", "Jobs for one passionate community, such as game artists.", "A featured listing for 30 days", "$49 per listing", "Post twenty real openings by hand.", ["Reach the right people", "Live in minutes", "No agency fees"]),
+  make("Small businesses", "Quote Builder", "Contractors make clean, priced quotes on their phone.", "Branded quotes sent as a link", "$29 a month", "Rebuild one contractor's last quote to show them.", ["Quote on the spot", "Looks professional", "See when it is opened"]),
+  make("Creators", "Testimonial Wall", "Collects and shows off kind words from customers.", "A request link and an embeddable wall", "$15 a month", "Set it up free for a freelancer you follow.", ["One link to collect", "Looks good anywhere", "You approve each one"]),
+  make("Everyday life", "RSVP Pages", "A wedding or party page that tracks who is coming.", "One event page with RSVPs and meal choices", "$39 per event", "Make a free page for someone you know who is planning.", ["No spreadsheets", "Guests reply in seconds", "Export the list"]),
+  make("Money", "Template Shop", "Sell budget and business spreadsheets you make once.", "A polished template with a short guide", "$15 once", "Make one template people ask about in forums.", ["Ready to use", "Simple to edit", "Instant download"]),
+  make("Fun", "Paid Newsletter", "A weekly shortlist on something you already follow.", "One useful email every week", "$8 a month", "Send three free issues to anyone who asks.", ["Saves research time", "Five-minute read", "Cancel any time"]),
+  make("Fun", "Trivia Nights", "Ready-made quiz packs for pubs and offices.", "A new pack with slides every week", "$20 a month", "Run one pack free for a local pub or team.", ["No prep", "Fresh every week", "Works on any screen"]),
 ];

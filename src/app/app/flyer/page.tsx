@@ -104,8 +104,8 @@ export default function Flyer() {
 
   return (
     <>
-      <h1 className="text-5xl"><TextReveal as="span" text="Flyer" /></h1>
-      <p className="mt-2 text-muted">Made from your website. Drag anything to move it.</p>
+      <h1 className="text-5xl"><TextReveal as="span" text="Launch graphic" /></h1>
+      <p className="mt-2 text-muted">Made from your page. Drag anything to move it.</p>
       <div className="mt-8 grid gap-8 md:grid-cols-[minmax(0,26rem)_1fr]">
         <motion.div {...enter()} ref={box} className="overflow-hidden rounded-lg border border-line">
           <div ref={host} />
@@ -114,14 +114,14 @@ export default function Flyer() {
           <div className="flex gap-2">
             {(["paper", "ink"] as const).map((t) => (
               <button key={t} aria-pressed={theme === t} className={`btn flex-1 ${theme === t ? "" : "btn-quiet"}`} onClick={() => setTheme(t)}>
-                {t === "paper" ? "White, for printing" : "Black, for posting"}
+                {t === "paper" ? "White" : "Black"}
               </button>
             ))}
           </div>
           <button className="btn w-full" onClick={png}><Download className="h-4 w-4" /> Save picture</button>
           <button className="btn btn-quiet w-full" disabled={making} onClick={gif}>{making ? <Loader size={20} /> : <Download className="h-4 w-4" />} Save moving post (GIF)</button>
           <button className="btn btn-quiet w-full" onClick={() => setLayout((n) => n + 1)}><RotateCcw className="h-4 w-4" /> Reset layout</button>
-          {!page.contact && <p className="text-sm text-muted">Add your email or phone on the Website screen so it shows here.</p>}
+          {!page.published && <p className="text-sm text-muted">Publish your page first and its address will appear on the graphic.</p>}
         </motion.div>
       </div>
     </>
@@ -154,7 +154,7 @@ function draw(K: typeof Konva, stage: Konva.Stage, page: Page, color: (typeof TH
   text(page.price, 92, serif, color.ink, 50);
   rule();
   text(page.button, 36, sans, color.soft, 14);
-  text(page.contact, 52, sans, color.ink, 0);
+  text(page.published ? `${location.host}/s/${page.slug}` : page.contact, 34, sans, color.ink, 0);
   // Short pages sit in the middle; long ones shrink to fit rather than running off the bottom.
   if (y < H - 110) layer.getChildren().slice(1).forEach((n) => n.y(n.y() + (H - 110 - y) / 2));
   else if (y > H - 60) {

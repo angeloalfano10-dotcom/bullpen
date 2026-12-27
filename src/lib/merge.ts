@@ -1,7 +1,7 @@
 // Three-way merge: keep what "mine" changed since "base", on top of "theirs".
 
 /** Running totals: two changes at once must both count. */
-const COUNTERS = new Set(["creditBalance", "creditsUsedThisMonth", "tasksCompleted", "creditsConsumed"]);
+const COUNTERS = new Set(["count"]);
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

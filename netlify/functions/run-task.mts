@@ -6,8 +6,8 @@ import { runKey } from "../../src/lib/run-key";
 export default async (req: Request) => {
   // Only the app itself may start work, since each run costs money.
   if (req.headers.get("x-run-key") !== (await runKey())) return;
-  const { taskId } = (await req.json().catch(() => ({}))) as { taskId?: string };
-  if (taskId) await runWithData(new URL(req.url).origin, () => runTask(taskId));
+  const { taskId, userId } = (await req.json().catch(() => ({}))) as { taskId?: string; userId?: string };
+  if (taskId && userId) await runWithData(userId, new URL(req.url).origin, () => runTask(taskId));
 };
 
 export const config = { background: true };

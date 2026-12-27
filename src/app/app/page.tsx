@@ -30,7 +30,7 @@ export default function Plan() {
 
   return (
     <>
-      <h1 className="text-4xl leading-tight md:text-6xl"><TextReveal as="span" text="Your first customer" stagger={90} /></h1>
+      <h1 className="text-4xl leading-tight md:text-6xl"><TextReveal as="span" text="Your first dollar" stagger={90} /></h1>
       <p className="mt-2 text-muted">{current ? `${done} of ${QUESTS.length} done. Next: ${current.title.toLowerCase()}.` : "Every step is done. Do it again."}</p>
       <div className="mt-6 h-px bg-line">
         <motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${(done / QUESTS.length) * 100}%` }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />
@@ -80,16 +80,17 @@ function Step({ quest, finished }: { quest: Quest; finished: boolean }) {
   };
   const go = (href: string, label: string) => <Link className={`btn ${finished ? "btn-quiet" : ""}`} href={href}>{label} <ArrowRight className="h-4 w-4" /></Link>;
 
-  if (quest.kind === "setup") return go("/team", "Talk it over with your team");
-  if (quest.kind === "publish") return go("/website", finished ? "Edit your page" : "Finish your page");
-  if (quest.kind === "flyer") return go("/flyer", finished ? "Open your flyer" : "Make your flyer");
+  if (quest.kind === "setup") return go("/app/team", "Talk it over with your team");
+  if (quest.kind === "publish") return go("/app/website", finished ? "Edit your page" : "Finish your page");
+  if (quest.kind === "flyer") return go("/app/flyer", finished ? "Open your graphic" : "Make your graphic");
+  if (quest.kind === "signup") return go("/app/website", finished ? "See who signed up" : "Share your page");
   if (quest.kind === "you")
     return (
       <button className={`btn ${finished ? "btn-quiet" : ""}`} disabled={busy} onClick={() => run({ type: "tick", quest: quest.id })}>
         {finished ? "Not done yet" : <><Check className="h-4 w-4" /> I did this</>}
       </button>
     );
-  if (finished && task) return go(`/work#${task.id}`, "Read it");
+  if (finished && task) return go(`/app/work#${task.id}`, "Read it");
   if (task?.status === "running") return <ThinkingLoader phases={[`${agent(task.agent).name} is on it`, "Writing it up", "Nearly there"]} interval={5000} />;
   return (
     <>

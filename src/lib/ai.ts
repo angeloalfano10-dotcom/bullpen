@@ -19,8 +19,8 @@ function systemPrompt(state: State, id: AgentId): string {
     .map((t) => `### ${t.title}\n${t.result!.slice(0, 1200)}`)
     .join("\n\n");
   return [
-    `You are ${me.name}, ${me.role.toLowerCase()} on a small AI team. ${me.does}`,
-    b ? `The business: "${b.name}". ${b.pitch} Offer: ${b.offer} Location: ${b.city}, ${b.country}.` : "",
+    `You are ${me.name}, ${me.role.toLowerCase()} on a small AI team helping someone run an online business from home. ${me.does}`,
+    b ? `The business: "${b.name}". ${b.pitch} Offer: ${b.offer}` : "",
     state.page ? `Their web page is ${state.page.published ? "published" : "not published yet"}.` : "",
     "You can think, research and write finished drafts. You cannot send messages, publish, charge money or contact anyone, so never say you did.",
     "Never invent facts, numbers, names, contacts or links. If you do not know, say so.",
@@ -59,7 +59,7 @@ export async function chat(id: AgentId, content: string, onDelta: (text: string)
     messages: [{ role: "system", content: systemPrompt(getState(), id) }, ...history, { role: "user", content }],
     tools: [PROPOSE],
     // Searching the web adds many seconds, so only do it when the message asks for it.
-    web: id === "marcus" && /\b(search|research|find|look up|latest|competitors?|prices?|charge|near|local)\b/i.test(content),
+    web: id === "marcus" && /\b(search|research|find|look up|latest|competitors?|prices?|charge|users?|communit\w+|reddit)\b/i.test(content),
     effort: "none",
     maxTokens: 1500,
     onDelta,
@@ -134,7 +134,7 @@ export function startTask(task: Task): void {
     const res = await fetch(`${process.env.URL || request.origin}/.netlify/functions/run-task`, {
       method: "POST",
       headers: { "x-run-key": await runKey() },
-      body: JSON.stringify({ taskId: task.id }),
+      body: JSON.stringify({ taskId: task.id, userId: request.userId }),
     }).catch(() => null);
     if (res?.ok) return;
     await commit();

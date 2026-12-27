@@ -19,13 +19,13 @@ export default function Work() {
         {state.tasks.length === 0 && (
           <div className="card p-8 text-center">
             <p className="text-muted">Nothing yet. Start the next step on your path.</p>
-            <Link className="btn mt-4" href="/">Go to Home</Link>
+            <Link className="btn mt-4" href="/app">Go to your plan</Link>
           </div>
         )}
       </div>
       <button className="mt-12 cursor-pointer text-sm text-muted underline"
-        onClick={() => confirm("Start over? This deletes your business, chats, work and page.") && act({ type: "reset" })}>
-        Start over with a new business
+        onClick={() => confirm("Start over? This deletes your idea, chats, work, page and signups.") && act({ type: "reset" })}>
+        Start over with a new idea
       </button>
     </>
   );

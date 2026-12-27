@@ -12,22 +12,22 @@ export const TEAM: { id: AgentId; name: string; role: string; does: string; star
     id: "marcus",
     name: "Marcus",
     role: "Research",
-    does: "Searches the web for buyers, competitors and prices.",
-    starters: ["Find competitors near me", "Research what others charge", "Where do my buyers hang out?"],
+    does: "Searches the web for users, competitors and prices.",
+    starters: ["Who else is doing this?", "Research what others charge", "Where do my users hang out?"],
   },
   {
     id: "sam",
     name: "Sam",
-    role: "Website",
-    does: "Writes and improves the words on your page.",
-    starters: ["How can my page be clearer?", "Write an FAQ", "Give me three better headlines"],
+    role: "Building",
+    does: "Writes your page and the instructions for building your product.",
+    starters: ["What should version one do?", "How can my page be clearer?", "Which builder should I use?"],
   },
   {
     id: "maya",
     name: "Maya",
     role: "Sales",
     does: "Writes the messages that get people to reply.",
-    starters: ["Write a cold message", "Draft a follow-up", "Handle “it's too expensive”"],
+    starters: ["Write a launch post", "Draft a follow-up", "Handle “it's too expensive”"],
   },
 ];
 

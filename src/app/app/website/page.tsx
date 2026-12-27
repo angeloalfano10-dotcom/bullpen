@@ -6,7 +6,7 @@ import { PageView } from "@/components/page-view";
 import type { Page } from "@/lib/state";
 
 export default function Website() {
-  const { state, act } = useApp();
+  const { state, act, reload } = useApp();
   const saved = state.page!;
   const [page, setPage] = React.useState<Page>(saved);
   const [ask, setAsk] = React.useState("");
@@ -14,6 +14,9 @@ export default function Website() {
   const [error, setError] = React.useState("");
   const changed = JSON.stringify(page) !== JSON.stringify({ ...saved, published: page.published });
 
+  React.useEffect(() => {
+    void reload();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<Page>) => setPage((p) => ({ ...p, ...patch }));
   const save = () => act({ type: "savePage", page });
 
@@ -46,7 +49,7 @@ export default function Website() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-5xl">Website</h1>
+          <h1 className="text-5xl">Your page</h1>
           <p className="mt-2 text-muted">
             {saved.published ? <>Live at <a className="text-ink underline" href={`/s/${saved.slug}`} target="_blank" rel="noreferrer">/s/{saved.slug}</a></> : "Only you can see this until you publish."}
           </p>
@@ -69,14 +72,14 @@ export default function Website() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div className="space-y-4">
-          {input("contact", "How people reach you", "you@example.com or a phone number")}
+          {input("contact", "Contact email (optional)", "you@example.com")}
           {input("headline", "Headline")}
           {input("subheadline", "One line underneath")}
           <label className="label">What they get <span className="font-normal text-muted">(one per line)</span>
             <textarea className="field mt-1.5" rows={4} value={page.points.join("\n")} onChange={(e) => set({ points: e.target.value.split("\n") })} />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            {input("price", "Price", "$99")}
+            {input("price", "Price", "$9 a month")}
             {input("button", "Button text")}
           </div>
         </div>
@@ -85,6 +88,22 @@ export default function Website() {
           <PageView page={page} />
         </div>
       </div>
+
+      <section className="card mt-8 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-2xl">{state.signups.length === 1 ? "1 person wants this" : `${state.signups.length} people want this`}</h2>
+          {state.signups.length > 0 && (
+            <button className="btn btn-quiet" onClick={() => navigator.clipboard.writeText(state.signups.map((s) => s.email).join("\n"))}>Copy emails</button>
+          )}
+        </div>
+        {state.signups.length === 0 ? (
+          <p className="mt-2 text-muted">Emails left on your published page show up here.</p>
+        ) : (
+          <ul className="mt-3 max-h-64 divide-y divide-line overflow-y-auto">
+            {[...state.signups].reverse().map((s) => <li key={s.email} className="flex justify-between gap-3 py-2 text-sm"><span className="truncate">{s.email}</span><span className="shrink-0 text-muted">{new Date(s.at).toLocaleDateString()}</span></li>)}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

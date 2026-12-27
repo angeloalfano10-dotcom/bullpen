@@ -1,5 +1,5 @@
-// Saved data when hosted on Netlify. Locally the app keeps using .data/ (see store.ts).
-// Each request loads the data from Netlify Blobs, and writes it back if it changed.
+// Saved data when hosted on Netlify, one record per account. Locally the app uses .data/ (see store.ts).
+// Each request loads that person's data from Netlify Blobs, and writes it back if it changed.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getStore } from "@netlify/blobs";
 import { merge } from "./merge";
@@ -13,6 +13,7 @@ export const hosted = (): boolean =>
   );
 
 interface RequestData {
+  userId: string;
   data: State;
   /** The data as last read or written, to work out what this request changed. */
   base: string;
@@ -26,29 +27,28 @@ interface RequestData {
 const globals = globalThis as { __requestData?: AsyncLocalStorage<RequestData> };
 export const requestData = (globals.__requestData ??= new AsyncLocalStorage<RequestData>());
 
-const KEY = "state-v2";
+const keyOf = (userId: string) => `user/${userId}`;
 // Passing a signal stops Next.js de-duplicating (and copying) these requests. A copied
 // response body cannot be discarded on its own, which leaves the storage library waiting forever.
 const uncached: typeof fetch = (url, init) =>
   fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(20_000) });
-const blobs = () => getStore({ name: "bullpen", consistency: "strong", fetch: uncached });
+export const blobs = () => getStore({ name: "bullpen", consistency: "strong", fetch: uncached });
 
-async function read() {
-  const entry = await blobs().getWithMetadata(KEY, { type: "json" });
-  return entry ? { data: entry.data as State, etag: entry.etag } : null;
+async function read(userId: string) {
+  const entry = await blobs().getWithMetadata(keyOf(userId), { type: "json" });
+  return entry ? { data: { ...emptyState(), ...(entry.data as State) }, etag: entry.etag } : null;
 }
 
-async function load(origin: string): Promise<RequestData> {
-  const found = await read();
+async function load(userId: string, origin: string): Promise<RequestData> {
+  const found = await read(userId);
   const data = found?.data ?? emptyState();
-  // A new site has nothing saved yet, so the starter data gets written on first use.
-  return { data, base: JSON.stringify(data), etag: found?.etag, dirty: !found, origin, after: [] };
+  return { userId, data, base: JSON.stringify(data), etag: found?.etag, dirty: false, origin, after: [] };
 }
 
 async function save(ctx: RequestData): Promise<void> {
   for (let attempt = 0; ctx.dirty && attempt < 6; attempt++) {
     const sent = JSON.stringify(ctx.data);
-    const result = await blobs().set(KEY, sent, ctx.etag ? { onlyIfMatch: ctx.etag } : { onlyIfNew: true });
+    const result = await blobs().set(keyOf(ctx.userId), sent, ctx.etag ? { onlyIfMatch: ctx.etag } : { onlyIfNew: true });
     if (result.modified) {
       ctx.base = sent;
       ctx.etag = result.etag;
@@ -56,7 +56,7 @@ async function save(ctx: RequestData): Promise<void> {
       return;
     }
     // Someone else saved first: re-apply this request's changes on top of theirs.
-    const latest = await read();
+    const latest = await read(ctx.userId);
     if (!latest) {
       ctx.etag = undefined;
       continue;
@@ -81,25 +81,19 @@ export async function commit(): Promise<void> {
 export async function refresh(): Promise<void> {
   const ctx = requestData.getStore();
   if (!ctx || ctx.dirty) return;
-  const latest = await read();
+  const latest = await read(ctx.userId);
   if (!latest) return;
   ctx.data = latest.data;
   ctx.base = JSON.stringify(latest.data);
   ctx.etag = latest.etag;
 }
 
-export async function runWithData<T>(origin: string, work: () => Promise<T>): Promise<T> {
+export async function runWithData<T>(userId: string, origin: string, work: () => Promise<T>): Promise<T> {
   if (!hosted()) return work();
-  const ctx = await load(origin);
+  const ctx = await load(userId, origin);
   return requestData.run(ctx, async () => {
     const result = await work();
     await commit();
     return result;
   });
-}
-
-/** Wraps an API route so it sees saved data. */
-export function withData<A extends [Request?, ...unknown[]]>(handler: (...args: A) => Promise<Response>) {
-  return (...args: A): Promise<Response> =>
-    runWithData(args[0] ? new URL(args[0].url).origin : "", () => handler(...args));
 }

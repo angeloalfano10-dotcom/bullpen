@@ -37,19 +37,17 @@ const parsed = z.object({
     .min(1),
 });
 
-export async function findIdeas(input: { city: string; country: string; skills: string }): Promise<Idea[]> {
+export async function findIdeas(input: { likes: string }): Promise<Idea[]> {
   for (let attempt = 1; ; attempt++) {
     const reply = await complete({
-      web: true,
       effort: "none",
       maxTokens: 2500,
       schema,
       messages: [
-        { role: "system", content: "You suggest small businesses one person can start this week with little money. Plain words. Never invent statistics." },
+        { role: "system", content: "You suggest small online products one person can start from a chair, mostly simple subscription apps built with AI app builders, sometimes a digital product. No physical services, no visiting people. Plain words, never the words SaaS or MVP. Never invent statistics." },
         {
           role: "user",
-          content: `City: ${input.city}, ${input.country}. About me: ${input.skills || "no special skills given"}.
-Give 3 different ideas. name: 2-4 words. pitch: one sentence on what it is. offer: exactly what the customer gets. price: e.g. "$99 per visit". firstWeek: the first thing to do. why: one sentence on why it could work there, from the search results. points: 3 short customer benefits for a web page. Keep every string under 140 characters.`,
+          content: `About me: ${input.likes || "nothing in particular"}. Give 3 different and specific ideas, each for a clear group of people. name: 2-4 words. pitch: one sentence on what it is. offer: exactly what the customer gets. price: e.g. "$9 a month". firstWeek: the first thing to do. why: one sentence on who would pay and why. points: 3 short customer benefits for a web page. Keep every string under 140 characters. Variation seed: ${Math.random().toString(36).slice(2, 8)}.`,
         },
       ],
     });

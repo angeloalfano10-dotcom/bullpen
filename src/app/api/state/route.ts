@@ -1,18 +1,13 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { recoverStaleRuns } from "@/lib/ai";
-import { withData } from "@/lib/data";
-import { fail } from "@/lib/http";
-import { getState } from "@/lib/store";
+import { withUser } from "@/lib/api";
+import { syncBilling } from "@/lib/billing";
+import { view } from "@/lib/view";
 
 export const dynamic = "force-dynamic";
 
-async function handle(_req: NextRequest) {
-  try {
-    recoverStaleRuns();
-    return NextResponse.json(getState());
-  } catch (err) {
-    return fail(err);
-  }
-}
-
-export const GET = withData(handle);
+export const GET = withUser(async (req, user) => {
+  await syncBilling(req.nextUrl.searchParams.has("fresh"));
+  recoverStaleRuns();
+  return NextResponse.json(view(user));
+});

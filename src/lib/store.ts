@@ -13,7 +13,7 @@ export function getState(): State {
   if (hosted()) throw new Error("Saved data was used outside withData().");
   if (!globals.__state) {
     try {
-      globals.__state = JSON.parse(fs.readFileSync(FILE, "utf8")) as State;
+      globals.__state = { ...emptyState(), ...(JSON.parse(fs.readFileSync(FILE, "utf8")) as State) };
     } catch {
       // Keep a copy of a damaged file before starting fresh.
       if (fs.existsSync(FILE)) fs.copyFileSync(FILE, `${FILE}.damaged-${Date.now()}`);

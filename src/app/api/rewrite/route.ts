@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { withUser } from "@/lib/api";
+import { spend } from "@/lib/billing";
 import { fail } from "@/lib/http";
 import { complete } from "@/lib/llm";
 
@@ -14,9 +16,10 @@ const schema = {
 };
 
 /** Sam rewrites the page text. Nothing is saved until you press Save. */
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req: NextRequest) => {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Tell Sam what to change." }, { status: 400 });
+  await spend();
   try {
     const reply = await complete({
       effort: "none",
@@ -32,4 +35,4 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return fail(err);
   }
-}
+});
