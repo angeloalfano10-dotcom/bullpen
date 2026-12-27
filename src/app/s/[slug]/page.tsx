@@ -8,17 +8,17 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const page = await findPage((await params).slug);
-  return page ? { title: page.headline, description: page.subheadline } : {};
+  const found = await findPage((await params).slug);
+  return found ? { title: `${found.page.headline} | ${found.business}`, description: found.page.subheadline } : {};
 }
 
 export default async function PublicPage({ params }: Props) {
   const { slug } = await params;
-  const page = await findPage(slug);
-  if (!page) notFound();
+  const found = await findPage(slug);
+  if (!found) notFound();
   return (
-    <main className="mx-auto max-w-2xl py-8 md:py-16">
-      <PageView page={page} slug={slug} />
+    <main className="mx-auto max-w-5xl">
+      <PageView page={found.page} business={found.business} slug={slug} />
     </main>
   );
 }

@@ -24,6 +24,8 @@ export interface CompleteOptions {
   tools?: LlmTool[];
   /** Let the model search the web (OpenRouter web plugin, costs extra). */
   web?: boolean;
+  /** How many web pages to read (5 unless set). */
+  webResults?: number;
   maxTokens?: number;
   effort?: "none" | "low" | "high";
   /** JSON Schema the reply must follow. */
@@ -99,7 +101,7 @@ async function request(options: CompleteOptions): Promise<LlmResult> {
         ? { response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: options.schema } } }
         : {}),
       ...(options.tools ? { tools: options.tools } : {}),
-      ...(options.web ? { plugins: [{ id: "web", max_results: 5 }] } : {}),
+      ...(options.web ? { plugins: [{ id: "web", max_results: options.webResults ?? 5 }] } : {}),
     }),
     signal: AbortSignal.timeout(180_000),
   });

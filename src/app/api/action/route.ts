@@ -6,6 +6,7 @@ import { spend } from "@/lib/billing";
 import { view } from "@/lib/view";
 import { LlmError } from "@/lib/llm";
 import { checkSite } from "@/lib/site-check";
+import { runSales, salesActions, type SalesAction } from "@/lib/sales";
 import { emptyState, type Task } from "@/lib/state";
 import { getState, newId, save } from "@/lib/store";
 
@@ -29,6 +30,7 @@ const action = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("publish"), on: z.boolean() }),
   z.object({ type: z.literal("reset") }),
+  ...salesActions,
 ]);
 
 export const POST = withUser(async (req: NextRequest, user) => {
@@ -69,9 +71,11 @@ export const POST = withUser(async (req: NextRequest, user) => {
     } else if (input.type === "publish") {
       if (!state.page) throw new LlmError("Tell us about your business first.", 400);
       state.page.published = input.on;
-    } else {
+    } else if (input.type === "reset") {
       const { billing, usage } = state;
       Object.assign(state, emptyState(), { billing, usage });
+    } else {
+      await runSales(input as SalesAction, user.id);
     }
     save();
     return NextResponse.json(view(user));

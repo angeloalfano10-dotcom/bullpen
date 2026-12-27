@@ -71,7 +71,7 @@ export function Hero() {
                 </BorderBeam>
                 {error ? <p className="bad mt-3" role="alert">{error}</p> : <p className="mt-3 text-sm text-label">Free, and no account needed. <Link href="/signup" className="underline underline-offset-4">I don&rsquo;t have a website</Link></p>}
               </div>
-              <p className="max-w-sm text-lg leading-snug text-label md:justify-self-end">Bullpen reads your business, finds what&rsquo;s costing you customers, and makes the fixes for you.</p>
+              <p className="max-w-sm text-lg leading-snug text-label md:justify-self-end">Bullpen finds the moves that would grow your business, does the work, and keeps every customer and quote in one place.</p>
             </motion.div>
           </motion.div>
         )}
@@ -95,7 +95,7 @@ function Report({ check, again }: { check: SiteCheck; again: () => void }) {
         <p className="font-display mt-2 text-[clamp(9rem,21vw,19rem)] leading-none"><SlidingNumber value={score} /></p>
         <p className="mt-4 text-lg text-label">out of 100, from {check.findings.length} things we measured on your page.</p>
         <div className="mt-7 flex flex-wrap items-center gap-4">
-          <Magnetic intensity={0.25} range={120}><Link href="/signup" className="btn btn-accent !px-7 !py-4 !text-base">Get these fixed <ArrowRight className="h-4 w-4" /></Link></Magnetic>
+          <Magnetic intensity={0.25} range={120}><Link href="/signup" className="btn btn-accent !px-7 !py-4 !text-base">Get my growth plan <ArrowRight className="h-4 w-4" /></Link></Magnetic>
           <button className="cursor-pointer text-sm text-label underline underline-offset-4" onClick={again}>Check another</button>
         </div>
       </div>

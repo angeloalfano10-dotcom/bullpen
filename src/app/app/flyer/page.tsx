@@ -105,7 +105,7 @@ export default function Flyer() {
 
   return (
     <>
-      <h1 className="text-5xl"><TextReveal as="span" text="Launch graphic" /></h1>
+      <h1 className="text-5xl"><TextReveal as="span" text="Picture to share" /></h1>
       <p className="mt-2 text-muted">Made from your page. Drag anything to move it.</p>
       <div className="mt-8 grid gap-8 md:grid-cols-[minmax(0,26rem)_1fr]">
         <motion.div {...enter()} ref={box} className="overflow-hidden rounded-lg border border-line">

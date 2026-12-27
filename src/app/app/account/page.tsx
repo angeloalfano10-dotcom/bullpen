@@ -36,7 +36,7 @@ export default function AccountPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <a href="/app" className="text-sm text-muted underline underline-offset-4">Back to your plan</a>
+      <a href="/app" className="text-sm text-muted underline underline-offset-4">Back to today</a>
       <h1 className="text-5xl">Account</h1>
       <p className="text-muted">{account.email}</p>
       {error && <p className="bad">{error}</p>}
@@ -61,7 +61,7 @@ export default function AccountPage() {
       </motion.section>
 
       <button className="cursor-pointer pt-6 text-sm text-muted underline"
-        onClick={() => confirm("Delete your plan, chats, work, page and signups? This cannot be undone. A paid plan is not cancelled by this.") && act({ type: "reset" })}>
+        onClick={() => confirm("Delete your plan, customers, quotes, chats, files and page? This cannot be undone. A paid plan is not cancelled by this.") && act({ type: "reset" })}>
         Delete my work
       </button>
     </div>

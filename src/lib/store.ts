@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hosted, requestData } from "./data";
-import { emptyState, type State } from "./state";
+import { emptyState, upgrade, type State } from "./state";
 
 const FILE = path.join(process.cwd(), ".data", "bullpen.json");
 const globals = globalThis as { __state?: State };
@@ -13,7 +13,7 @@ export function getState(): State {
   if (hosted()) throw new Error("Saved data was used outside withData().");
   if (!globals.__state) {
     try {
-      globals.__state = { ...emptyState(), ...(JSON.parse(fs.readFileSync(FILE, "utf8")) as State) };
+      globals.__state = upgrade(JSON.parse(fs.readFileSync(FILE, "utf8")) as State);
     } catch {
       // Keep a copy of a damaged file before starting fresh.
       if (fs.existsSync(FILE)) fs.copyFileSync(FILE, `${FILE}.damaged-${Date.now()}`);

@@ -16,12 +16,14 @@ import { PLANS } from "@/lib/plans";
 
 const FAQ = [
   ["What does the check look at?", "Your page itself: whether it works on a phone, how fast it answers, whether it asks people to buy, shows prices and reviews, and what search engines can read. No AI and no guessing."],
+  ["Is this only about my website?", "No. The check is just a quick start. Your plan is about the business: what you sell, what you charge, who you go after and how you bring people back."],
+  ["What do I use it for every day?", "Seeing who to reply to, writing to customers, sending quotes they can accept online, and finding new businesses to approach."],
   ["Do I need a website?", "No. Describe your business in a sentence or two and you'll get a plan, plus a page we host for you."],
   ["Will you change my website?", "No, we never touch it. You get finished wording to paste in, or a new page of your own to link to."],
   ["Will my business really be 10x better?", "Nobody honest can promise that. We find what's in the way and do the work to fix it. Your customers decide the rest."],
   ["Can I cancel?", "Yes, any time, from your Account screen."],
 ];
-const INCLUDES = { free: ["Your plan with five fixes", "A page that takes enquiries", "Unlimited website checks"], pro: ["Everything in Free", "Room to research, rewrite and ask as you go"] };
+const INCLUDES = { free: ["A growth plan for your business", "Customers, follow-ups and quotes", "A page that takes enquiries"], pro: ["Everything in Free", "Room to find customers, write and quote all month"] };
 
 export default function Home() {
   return (

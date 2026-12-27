@@ -61,6 +61,44 @@ export interface Page {
   published: boolean;
 }
 
+export const STAGES = ["new", "talking", "quoted", "won", "lost"] as const;
+
+export interface Customer {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  /** What they want, in a sentence. */
+  need: string;
+  link: string;
+  source: "page" | "you" | "search";
+  stage: (typeof STAGES)[number];
+  value?: number;
+  /** The day to get back to them, as 2026-12-31. */
+  followUp?: string;
+  wonAt?: string;
+  createdAt: string;
+  log: { id: string; at: string; text: string }[];
+}
+
+export interface Quote {
+  /** Hard to guess: it is also the private link the client opens. */
+  id: string;
+  customerId: string;
+  title: string;
+  intro: string;
+  lines: { id: string; text: string; qty: number; price: number }[];
+  note: string;
+  currency: string;
+  status: "draft" | "sent" | "accepted" | "declined";
+  createdAt: string;
+  updatedAt: string;
+  sentAt?: string;
+  openedAt?: string;
+  answeredAt?: string;
+  signedBy?: string;
+}
+
 export interface State {
   business: Business | null;
   fixes: Fix[];
@@ -71,8 +109,11 @@ export interface State {
   page: Page | null;
   /** Fixes the owner says are live. */
   checked: string[];
-  /** People who left their email on your public page. */
-  signups: { email: string; at: string }[];
+  customers: Customer[];
+  quotes: Quote[];
+  /** Visits to the public page, by day. */
+  visits: Record<string, { count: number }>;
+  currency: string;
   billing: { pro: boolean; customerId?: string; checkedAt?: number };
   /** AI actions used in the current month. */
   usage: { month: string; count: number };
@@ -86,7 +127,20 @@ export const emptyState = (): State => ({
   messages: [],
   page: null,
   checked: [],
-  signups: [],
+  customers: [],
+  quotes: [],
+  visits: {},
+  currency: "USD",
   billing: { pro: false },
   usage: { month: "", count: 0 },
 });
+
+/** Fills in anything a record saved by an older version is missing. */
+export function upgrade(saved: State & { signups?: { email: string; at: string }[] }): State {
+  const { signups = [], ...rest } = saved;
+  const state = { ...emptyState(), ...rest };
+  // Emails once collected in a plain list are customers now.
+  const known = new Set(state.customers.map((c) => c.email));
+  const moved = signups.filter((s) => !known.has(s.email)).map((s): Customer => ({ id: `signup-${s.email}`, name: s.email.split("@")[0], email: s.email, phone: "", need: "", link: "", source: "page", stage: "new", createdAt: s.at, log: [{ id: "joined", at: s.at, text: "Left their email on your page" }] }));
+  return moved.length ? { ...state, customers: [...moved, ...state.customers] } : state;
+}

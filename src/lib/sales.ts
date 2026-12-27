@@ -1,0 +1,137 @@
+// Customers and quotes: every change to them happens here. Server only.
+import { z } from "zod";
+import { LlmError } from "./llm";
+import { CURRENCIES, day, money, total } from "./money";
+import { claimQuote } from "./public";
+import { STAGES, type Customer, type Quote, type State } from "./state";
+import { getState, newId } from "./store";
+
+const text = (max: number) => z.string().trim().max(max);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const person = z.object({ name: text(120).min(1, "Add a name."), email: text(200).default(""), phone: text(40).default(""), need: text(2000).default(""), link: z.union([z.literal(""), z.string().url().regex(/^https?:/)]).default("") });
+
+export const salesActions = [
+  z.object({ type: z.literal("addCustomers"), people: z.array(person.extend({ id: z.string().uuid().optional() })).min(1).max(500), source: z.enum(["you", "search"]), past: z.boolean().default(false) }),
+  z.object({ type: z.literal("saveCustomer"), id: z.string(), patch: person.extend({ stage: z.enum(STAGES), value: z.number().min(0).max(1e9).nullable(), followUp: date.nullable() }).partial() }),
+  z.object({ type: z.literal("deleteCustomer"), id: z.string() }),
+  z.object({ type: z.literal("note"), id: z.string(), text: text(1000).min(1) }),
+  z.object({ type: z.literal("contacted"), id: z.string(), text: text(3000).min(1) }),
+  z.object({
+    type: z.literal("saveQuote"),
+    quote: z.object({
+      id: z.string().uuid(),
+      customerId: z.string(),
+      title: text(120),
+      intro: text(1500),
+      note: text(1500),
+      currency: z.enum(CURRENCIES),
+      lines: z.array(z.object({ id: z.string().max(60), text: text(300), qty: z.number().int().min(1).max(9999), price: z.number().min(0).max(1e8) })).max(40),
+    }),
+  }),
+  z.object({ type: z.literal("sendQuote"), id: z.string() }),
+  z.object({ type: z.literal("reviseQuote"), id: z.string() }),
+  z.object({ type: z.literal("deleteQuote"), id: z.string() }),
+] as const;
+export type SalesAction = z.infer<(typeof salesActions)[number]>;
+
+const now = () => new Date().toISOString();
+export const record = (c: Customer, line: string) => {
+  c.log = [...c.log, { id: newId(), at: now(), text: line }].slice(-100);
+};
+export function win(c: Customer) {
+  c.stage = "won";
+  c.wonAt = now();
+  c.followUp = undefined;
+}
+
+export function findCustomer(id: string): Customer {
+  const found = getState().customers.find((c) => c.id === id);
+  if (!found) throw new LlmError("That customer is gone.", 404);
+  return found;
+}
+function findQuote(id: string): Quote {
+  const found = getState().quotes.find((q) => q.id === id);
+  if (!found) throw new LlmError("That quote is gone.", 404);
+  return found;
+}
+
+export async function runSales(input: SalesAction, userId: string): Promise<void> {
+  const state: State = getState();
+  switch (input.type) {
+    case "addCustomers": {
+      const emails = new Set(state.customers.map((c) => c.email.toLowerCase()).filter(Boolean));
+      const links = new Set(state.customers.map((c) => c.link).filter(Boolean));
+      const fresh: Customer[] = [];
+      for (const p of input.people) {
+        const email = p.email.toLowerCase();
+        if ((email && emails.has(email)) || (p.link && links.has(p.link))) continue;
+        if (email) emails.add(email);
+        const at = now();
+        fresh.push({ ...p, email, id: p.id ?? newId(), source: input.source, stage: input.past ? "won" : "new", createdAt: at, log: [{ id: newId(), at, text: input.past ? "Added as a past customer" : input.source === "search" ? "Found by Marcus" : "Added by you" }] });
+      }
+      if (!fresh.length) throw new LlmError("You already have everyone on that list.", 400);
+      if (state.customers.length + fresh.length > 5000) throw new LlmError("That's more than 5,000 customers, the most we can hold.", 400);
+      state.customers = [...fresh, ...state.customers];
+      return;
+    }
+    case "saveCustomer": {
+      const c = findCustomer(input.id);
+      const { stage, value, followUp, ...rest } = input.patch;
+      Object.assign(c, rest);
+      if (value !== undefined) c.value = value ?? undefined;
+      if (followUp !== undefined) c.followUp = followUp ?? undefined;
+      if (stage && stage !== c.stage) {
+        record(c, `Moved to ${stage}`);
+        if (stage === "won") win(c);
+        else ((c.stage = stage), (c.wonAt = undefined));
+        if (stage === "lost") c.followUp = undefined;
+      }
+      return;
+    }
+    case "deleteCustomer":
+      state.customers = state.customers.filter((c) => c.id !== input.id);
+      state.quotes = state.quotes.filter((q) => q.customerId !== input.id);
+      return;
+    case "note":
+      return record(findCustomer(input.id), input.text);
+    case "contacted": {
+      const c = findCustomer(input.id);
+      record(c, `You wrote: ${input.text}`);
+      if (c.stage === "new") c.stage = "talking";
+      if (c.stage !== "lost") c.followUp = day(3);
+      return;
+    }
+    case "saveQuote": {
+      findCustomer(input.quote.customerId);
+      const old = state.quotes.find((q) => q.id === input.quote.id);
+      if (old && old.status !== "draft") throw new LlmError("This quote has been sent. Press Change it first.", 400);
+      if (!old && state.quotes.length >= 2000) throw new LlmError("You've reached 2,000 quotes. Delete some old ones first.", 400);
+      if (old) Object.assign(old, input.quote, { updatedAt: now() });
+      else state.quotes = [{ ...input.quote, status: "draft", createdAt: now(), updatedAt: now() }, ...state.quotes];
+      state.currency = input.quote.currency;
+      return;
+    }
+    case "sendQuote": {
+      const q = findQuote(input.id);
+      if (q.status !== "draft") return;
+      q.lines = q.lines.filter((l) => l.text);
+      if (!q.title || !q.lines.length || total(q) <= 0) throw new LlmError("Give the quote a title and at least one line with a price.", 400);
+      if (!(await claimQuote(q.id, userId))) throw new LlmError("That link is taken. Make a new quote.", 409);
+      Object.assign(q, { status: "sent", sentAt: now(), updatedAt: now(), openedAt: undefined });
+      const c = findCustomer(q.customerId);
+      // Someone who has bought keeps what they were worth until the new quote is accepted.
+      if (c.stage !== "won") Object.assign(c, { stage: "quoted", value: total(q) });
+      c.followUp = day(3);
+      record(c, `Quote ready to share: ${q.title}, ${money(total(q), q.currency)}`);
+      return;
+    }
+    case "reviseQuote": {
+      const q = findQuote(input.id);
+      if (q.status === "accepted") throw new LlmError("They've accepted this quote, so it can't change. Make a new one for extra work.", 400);
+      Object.assign(q, { status: "draft", updatedAt: now(), answeredAt: undefined });
+      return;
+    }
+    case "deleteQuote":
+      state.quotes = state.quotes.filter((q) => q.id !== input.id);
+  }
+}

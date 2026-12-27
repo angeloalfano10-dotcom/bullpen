@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getStore } from "@netlify/blobs";
 import { merge } from "./merge";
-import { emptyState, type State } from "./state";
+import { emptyState, upgrade, type State } from "./state";
 
 export const hosted = (): boolean =>
   Boolean(
@@ -36,7 +36,7 @@ export const blobs = () => getStore({ name: "bullpen", consistency: "strong", fe
 
 async function read(userId: string) {
   const entry = await blobs().getWithMetadata(keyOf(userId), { type: "json" });
-  return entry ? { data: { ...emptyState(), ...(entry.data as State) }, etag: entry.etag } : null;
+  return entry ? { data: upgrade(entry.data as State), etag: entry.etag } : null;
 }
 
 async function load(userId: string, origin: string): Promise<RequestData> {

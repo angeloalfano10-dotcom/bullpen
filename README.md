@@ -1,6 +1,6 @@
 # Bullpen
 
-Checks a business website, finds what is costing it customers, and makes the fixes with a small AI team.
+Helps an owner grow the business they have: a plan, customers, quotes clients accept online, and a small AI team that does the writing and research.
 
 ## Run it
 `npm install`, put `OPENROUTER_API_KEY=...` in `.env.local`, then `npm run dev`. Locally there is no login.

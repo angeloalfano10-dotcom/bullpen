@@ -1,0 +1,152 @@
+"use client";
+
+// One customer: write to them, quote them, and see everything that has happened.
+import * as React from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowLeft, Check, Copy, FileText, Mail, MessageCircle, Pencil } from "lucide-react";
+import { ThinkingLoader } from "@/components/affect/thinking-loader";
+import { request, useApp } from "@/components/app";
+import { day, money, niceDay, total } from "@/lib/money";
+import { STAGES, type Customer } from "@/lib/state";
+
+const STAGE = { new: "New", talking: "Talking", quoted: "Quoted", won: "Won", lost: "Lost" } as const;
+
+export default function CustomerPage() {
+  const { state, act } = useApp();
+  const router = useRouter();
+  const { id } = useParams<{ id: string }>();
+  const c = state.customers.find((x) => x.id === decodeURIComponent(id));
+  const [editing, setEditing] = React.useState(false);
+  const [note, setNote] = React.useState("");
+  if (!c) return <p>That customer is gone. <Link className="underline" href="/app/customers">Back to customers</Link></p>;
+
+  const save = (patch: Record<string, unknown>) => act({ type: "saveCustomer", id: c.id, patch });
+  const quotes = state.quotes.filter((q) => q.customerId === c.id);
+
+  return (
+    <>
+      <Link href="/app/customers" className="inline-flex items-center gap-1.5 text-sm text-label hover:text-ink"><ArrowLeft className="h-4 w-4" /> Customers</Link>
+      <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="break-words text-5xl md:text-6xl">{c.name}</h1>
+          <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-label">
+            {c.email && <a className="hover:underline" href={`mailto:${c.email}`}>{c.email}</a>}
+            {c.phone && <a className="hover:underline" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a>}
+            {c.link && <a className="hover:underline" href={c.link} target="_blank" rel="noreferrer">{new URL(c.link).hostname.replace(/^www\./, "")}</a>}
+            <button className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-ink" onClick={() => setEditing(!editing)}><Pencil className="h-3.5 w-3.5" /> Edit</button>
+          </p>
+        </div>
+        <Link className="btn btn-quiet" href={`/app/quotes/new?for=${encodeURIComponent(c.id)}`}><FileText className="h-4 w-4" /> New quote</Link>
+      </div>
+      {editing && <Details c={c} close={() => setEditing(false)} remove={async () => { if (confirm(`Delete ${c.name} and their quotes? This cannot be undone.`) && (await act({ type: "deleteCustomer", id: c.id }))) router.push("/app/customers"); }} />}
+      {c.need && !editing && <p className="mt-6 max-w-prose text-lg leading-relaxed">{c.need}</p>}
+
+      <div className="mt-8 grid gap-4 border-y border-line py-5 sm:grid-cols-3">
+        <label className="label">Where things stand
+          <select className="field mt-1.5" value={c.stage} onChange={(e) => save({ stage: e.target.value })}>{STAGES.map((s) => <option key={s} value={s}>{STAGE[s]}</option>)}</select>
+        </label>
+        <label className="label">Worth ({state.currency})
+          <input key={c.value} type="number" min={0} step="any" className="field mt-1.5" defaultValue={c.value ?? ""} onBlur={(e) => { const value = e.target.value === "" ? null : Number(e.target.value); if ((value ?? undefined) !== c.value) void save({ value }); }} />
+        </label>
+        <label className="label">Get back to them on
+          <input type="date" className="field mt-1.5" value={c.followUp ?? ""} onChange={(e) => save({ followUp: e.target.value || null })} />
+        </label>
+      </div>
+
+      <Composer key={c.id} c={c} />
+
+      {quotes.length > 0 && (
+        <section className="mt-12">
+          <h2 className="text-2xl">Quotes</h2>
+          <ul className="mt-2 border-t border-line">
+            {quotes.map((q) => <li key={q.id} className="border-b border-line"><Link href={`/app/quotes/${q.id}`} className="flex justify-between gap-4 py-3.5"><span className="truncate">{q.title || "Untitled quote"}</span><span className="shrink-0 text-muted">{money(total(q), q.currency)}, {q.status}</span></Link></li>)}
+          </ul>
+        </section>
+      )}
+
+      <section className="mt-12">
+        <h2 className="text-2xl">History</h2>
+        <form className="mt-3 flex gap-2" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "note", id: c.id, text: note })) setNote(""); }}>
+          <input className="field" aria-label="Add a note" maxLength={1000} placeholder="Add a note, like what they said on the phone" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn btn-quiet shrink-0" disabled={!note.trim()}>Add</button>
+        </form>
+        <ul className="mt-5 space-y-4">
+          {[...c.log].reverse().map((l) => <li key={l.id} className="grid gap-1 text-sm md:grid-cols-[5rem_1fr]"><span className="text-muted">{niceDay(l.at)}</span><p className="whitespace-pre-wrap break-words leading-relaxed">{l.text}</p></li>)}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+/** Maya drafts, you change it and send it from your own email. Then it is kept in the history. */
+function Composer({ c }: { c: Customer }) {
+  const { act, reload } = useApp();
+  const [wish, setWish] = React.useState("");
+  const [draft, setDraft] = React.useState<{ subject: string; body: string } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const first = c.log.every((l) => !l.text.startsWith("You wrote:"));
+  const due = c.followUp && c.followUp <= day();
+
+  const write = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      setDraft(await request<{ subject: string; body: string }>("/api/write", { type: "message", customer: c.id, wish }));
+      void reload();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  };
+  const whatsapp = c.phone.trim().startsWith("+") || c.phone.startsWith("00") ? c.phone.replace(/\D/g, "").replace(/^00/, "") : "";
+  const blank = draft && /\[[^\]]+\]/.test(draft.body);
+
+  return (
+    <section className="card mt-8 p-6 md:p-8">
+      <h2 className="text-3xl">{c.stage === "won" ? "Bring them back" : first ? `Write to ${c.name}` : due ? "Time to follow up" : "Write again"}</h2>
+      {!draft ? (
+        <form onSubmit={write} className="mt-4">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input className="field" maxLength={600} aria-label="What should it say?" placeholder="Anything it should say? You can leave this empty." value={wish} onChange={(e) => setWish(e.target.value)} />
+            <button className="btn btn-accent shrink-0" disabled={busy}>Have Maya write it</button>
+          </div>
+          {busy && <div className="mt-4"><ThinkingLoader phases={["Reading their history", "Writing"]} interval={1800} /></div>}
+        </form>
+      ) : (
+        <AnimatePresence>
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
+            <input className="field font-medium" aria-label="Subject" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
+            <textarea className="field mt-2 leading-relaxed" rows={Math.min(16, draft.body.split("\n").length + 4)} aria-label="Message" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+            {blank && <p className="mt-2 text-sm text-accent">Fill in the parts in [brackets] before you send it.</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {c.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}><Mail className="h-4 w-4" /> Open in email</a>}
+              {whatsapp && <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(draft.body)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>}
+              <button className="btn btn-quiet" onClick={async () => { await navigator.clipboard.writeText(draft.body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}</button>
+              <button className="btn btn-accent sm:ml-auto" onClick={async () => { if (await act({ type: "contacted", id: c.id, text: draft.body.slice(0, 3000) })) (setDraft(null), setWish("")); }}><Check className="h-4 w-4" /> I sent it</button>
+            </div>
+            <p className="mt-3 text-sm text-muted">It goes from your own email or phone. Once you press &ldquo;I sent it&rdquo;, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => setDraft(null)}>Start over</button></p>
+          </motion.div>
+        </AnimatePresence>
+      )}
+      {error && <p className="bad mt-4" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function Details({ c, close, remove }: { c: Customer; close: () => void; remove: () => void }) {
+  const { act } = useApp();
+  const [form, setForm] = React.useState({ name: c.name, email: c.email, phone: c.phone, need: c.need });
+  const field = (key: "name" | "email" | "phone", label: string) => <label className="label">{label}<input className="field mt-1.5" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>;
+  return (
+    <form className="card mt-6 space-y-4 p-6" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "saveCustomer", id: c.id, patch: form })) close(); }}>
+      <div className="grid gap-4 sm:grid-cols-3">{field("name", "Name")}{field("email", "Email")}{field("phone", "Phone")}</div>
+      <label className="label">What they want<textarea rows={3} className="field mt-1.5" value={form.need} onChange={(e) => setForm({ ...form, need: e.target.value })} /></label>
+      <div className="flex gap-2"><button className="btn">Save</button><button type="button" className="btn btn-quiet" onClick={close}>Cancel</button><button type="button" className="ml-auto cursor-pointer text-sm text-muted underline underline-offset-4" onClick={remove}>Delete</button></div>
+    </form>
+  );
+}
