@@ -1,53 +1,192 @@
 "use client";
 
-// Three short questions: which business, what do you want, what's hard? Then the plan is written.
+// Unified Start-a-Business + Scale-a-Business onboarding.
 import * as React from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import type { View } from "@/lib/view";
-import { GOALS, SAVED_SITE } from "@/lib/goals";
+import type { BusinessIdea, Mode } from "@/lib/state";
+import { SAVED_IDEA, SAVED_MODE, SAVED_SITE, SCALE_GOALS, START_GOALS } from "@/lib/goals";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
+import { enter } from "./fx";
 import { ThemeToggle, useTheme } from "./theme";
 
-const slide = { initial: { opacity: 0, y: 30 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -30 }, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as const } };
+const slide = {
+  initial: { opacity: 0, y: 30 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -30 },
+  transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as const },
+};
+
+const SEEN_KEY = "bullpen-seen";
+const SESSION_IDEAS = "bullpen-setup-ideas";
+
+const readSeen = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
+
+type Step = "mode" | "start-pick" | "start-ideas" | "scale-business" | "goal" | "hard" | "writing";
 
 export function Setup() {
   const { state, setState, redo } = useApp();
   const known = Boolean(state.fixes.length);
   const theme = useTheme();
-  const [step, setStep] = React.useState<"business" | "goal" | "hard" | "writing">("business");
+
+  const [mode, setMode] = React.useState<Mode>("scale");
+  const [step, setStep] = React.useState<Step>("mode");
+
+  // Start-a-business state
+  const [hasIdea, setHasIdea] = React.useState(false);
+  const [location, setLocation] = React.useState("");
+  const [country, setCountry] = React.useState("");
+  const [interest, setInterest] = React.useState("");
+  const [kind, setKind] = React.useState<"either" | "online" | "local">("either");
+  const [customIdea, setCustomIdea] = React.useState("");
+  const [ideas, setIdeas] = React.useState<BusinessIdea[]>([]);
+  const [pickedIdea, setPickedIdea] = React.useState<BusinessIdea | null>(null);
+  const [openIdea, setOpenIdea] = React.useState("");
+  const [ideaBusy, setIdeaBusy] = React.useState(false);
+
+  // Scale-a-business state
   const [noSite, setNoSite] = React.useState(false);
   const [url, setUrl] = React.useState("");
   const [about, setAbout] = React.useState("");
+
+  // Shared final steps
   const [goal, setGoal] = React.useState("");
   const [hard, setHard] = React.useState("");
   const [error, setError] = React.useState("");
 
-  // Already checked on the front page? Go straight to the second question.
+  // Fast-track when arriving from the front page with a checked URL, picked idea, or chosen mode.
   React.useEffect(() => {
-    const saved = localStorage.getItem(SAVED_SITE);
-    if (saved) (setUrl(saved), setStep("goal"));
-    else if (state.site) setUrl(state.site.url);
+    try {
+      const savedIdeaRaw = localStorage.getItem(SAVED_IDEA);
+      if (savedIdeaRaw) {
+        const parsed = JSON.parse(savedIdeaRaw) as BusinessIdea;
+        if (parsed?.name && parsed?.pitch) {
+          setMode("start");
+          setPickedIdea(parsed);
+          setLocation(parsed.firstLeadSearch?.where ?? "");
+          setStep("goal");
+          return;
+        }
+      }
+      const savedSite = localStorage.getItem(SAVED_SITE);
+      if (savedSite) {
+        setMode("scale");
+        setUrl(savedSite);
+        setStep("goal");
+        return;
+      }
+      const savedMode = localStorage.getItem(SAVED_MODE);
+      if (savedMode === "start" && !known) {
+        setMode("start");
+        setStep("start-pick");
+        return;
+      }
+      if (savedMode === "scale" && !known) {
+        setMode("scale");
+        setStep("scale-business");
+        return;
+      }
+      const cached = JSON.parse(sessionStorage.getItem(SESSION_IDEAS) || "null");
+      if (cached?.ideas?.length && !known) {
+        setMode("start");
+        setLocation(cached.location ?? "");
+        setCountry(cached.country ?? "");
+        setInterest(cached.interest ?? "");
+        setIdeas(cached.ideas);
+        setStep("start-ideas");
+        return;
+      }
+    } catch {}
+    if (state.site) setUrl(state.site.url);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const generateIdeas = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    setIdeaBusy(true);
+    setError("");
+    try {
+      const loc = location.trim() || (kind === "online" ? "Online" : "");
+      const payload = hasIdea
+        ? { mode: "validate", customIdea, location: loc || "Online", town: loc || "Online", country: country.trim() || "Global" }
+        : { mode: "generate", location: loc || "Online", town: loc || "Online", country: country.trim() || "Global", interest, kind, avoid: readSeen() };
+      const result = await request<{ ideas: BusinessIdea[] }>("/api/ideas", payload);
+      try {
+        localStorage.setItem(SEEN_KEY, JSON.stringify([...readSeen(), ...result.ideas.map((i) => i.name.slice(0, 60))].slice(-60)));
+        sessionStorage.setItem(SESSION_IDEAS, JSON.stringify({ location, country, interest, ideas: result.ideas }));
+      } catch {}
+      setIdeas(result.ideas);
+      setOpenIdea("");
+      setStep("start-ideas");
+      window.scrollTo(0, 0);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setIdeaBusy(false);
+  };
 
   const write = async () => {
     setStep("writing");
     setError("");
     try {
-      const next = await request<View>("/api/plan", noSite ? { about, goal, hard } : { url, goal, hard });
-      localStorage.removeItem(SAVED_SITE);
+      const payload =
+        mode === "start"
+          ? {
+              mode: "start" as const,
+              idea: pickedIdea ?? undefined,
+              customIdea: pickedIdea ? undefined : customIdea,
+              about: pickedIdea ? `${pickedIdea.name}: ${pickedIdea.pitch}` : customIdea,
+              location: location.trim() || undefined,
+              country: country.trim() || undefined,
+              goal,
+              hard,
+            }
+          : {
+              mode: "scale" as const,
+              url: noSite ? "" : url,
+              about: noSite ? about : "",
+              goal,
+              hard,
+            };
+      const next = await request<View>("/api/plan", payload);
+      try {
+        localStorage.removeItem(SAVED_SITE);
+        localStorage.removeItem(SAVED_MODE);
+        localStorage.removeItem(SAVED_IDEA);
+        sessionStorage.removeItem(SESSION_IDEAS);
+      } catch {}
       setState(next);
       redo(false);
       window.scrollTo(0, 0);
     } catch (err) {
       setError((err as Error).message);
-      setStep("business");
+      setStep("hard");
     }
   };
 
+  const goals = mode === "start" ? START_GOALS : SCALE_GOALS;
   const link = "cursor-pointer text-sm text-label underline underline-offset-4 hover:text-ink";
+  const summaryLabel =
+    mode === "start"
+      ? pickedIdea
+        ? `Launching “${pickedIdea.name}”`
+        : customIdea
+          ? `Launching your idea`
+          : "Starting a new business"
+      : noSite
+        ? "Scaling your business"
+        : url
+          ? `Scaling ${url.replace(/^https?:\/\//i, "").replace(/\/.*$/, "")}`
+          : "Scaling an existing business";
 
   return (
     <main className="flex min-h-dvh flex-col px-5 py-6 md:px-10">
@@ -55,62 +194,278 @@ export function Setup() {
         <p className="font-display text-3xl">Bullpen</p>
         <div className="flex gap-2">
           <ThemeToggle />
-          {known && step !== "writing" ? <button className="btn btn-quiet" onClick={() => redo(false)}>Keep my plan</button> : <a className="btn btn-quiet" href="/app/account">Account</a>}
+          {known && step !== "writing" ? (
+            <button type="button" className="btn btn-quiet" onClick={() => redo(false)}>Keep my plan</button>
+          ) : (
+            <Link className="btn btn-quiet" href="/app/account">Account</Link>
+          )}
         </div>
       </header>
 
       <div className="m-auto w-full max-w-3xl py-12">
         <AnimatePresence mode="wait" initial={false}>
-          {step === "business" && (
+          {step === "mode" && (
+            <motion.div key="mode" {...slide}>
+              <h1 className="text-5xl leading-[0.95] md:text-8xl">Where are you starting?</h1>
+              <div className="mt-10 border-t border-strong">
+                <button
+                  type="button"
+                  onClick={() => { setMode("start"); setError(""); setStep("start-pick"); }}
+                  className="group flex w-full cursor-pointer items-center justify-between gap-6 border-b border-strong py-7 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4"
+                >
+                  <div>
+                    <span className="font-display block text-3xl md:text-5xl">Start a new business</span>
+                    <span className="mt-1.5 block text-base text-label">Pick a scored idea or sharpen your own — get an offer page, first leads, and outreach.</span>
+                  </div>
+                  <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMode("scale"); setError(""); setStep("scale-business"); }}
+                  className="group flex w-full cursor-pointer items-center justify-between gap-6 border-b border-strong py-7 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4"
+                >
+                  <div>
+                    <span className="font-display block text-3xl md:text-5xl">Scale an existing business</span>
+                    <span className="mt-1.5 block text-base text-label">Audit your website or describe what you sell to get a five-move growth plan.</span>
+                  </div>
+                  <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {step === "start-pick" && (
+            <motion.form key={hasIdea ? "have-idea" : "find-idea"} {...slide} onSubmit={generateIdeas}>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={!hasIdea} className={`btn ${!hasIdea ? "" : "btn-quiet"}`} onClick={() => { setHasIdea(false); setError(""); }}>
+                  Help me pick an idea
+                </button>
+                <button type="button" aria-pressed={hasIdea} className={`btn ${hasIdea ? "" : "btn-quiet"}`} onClick={() => { setHasIdea(true); setError(""); }}>
+                  I already have an idea
+                </button>
+              </div>
+
+              <h1 className="mt-6 text-5xl leading-[0.95] md:text-7xl">{hasIdea ? "What do you want to build?" : "What should we build around?"}</h1>
+
+              {hasIdea ? (
+                <>
+                  <textarea
+                    autoFocus
+                    required
+                    minLength={10}
+                    maxLength={1200}
+                    rows={4}
+                    aria-label="Describe your business idea"
+                    className="mt-8 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
+                    value={customIdea}
+                    onChange={(e) => setCustomIdea(e.target.value)}
+                    placeholder="Productized landing page redesigns and WhatsApp booking setup for independent clinics, $600 flat."
+                  />
+                  <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <label className="label">City or “Online” (optional)
+                      <input maxLength={80} className="field mt-1.5" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Online, or Austin" />
+                    </label>
+                    <label className="label">Country (optional)
+                      <input maxLength={80} className="field mt-1.5" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="US, UK, Global…" />
+                    </label>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-label">We&rsquo;ll design three real, high-margin ideas you can sell this week — local, online, or either.</p>
+                  <div className="mt-7 flex flex-wrap gap-2" role="group" aria-label="Business format">
+                    {([["either", "Online or local"], ["online", "Online / remote"], ["local", "Local service"]] as const).map(([val, label]) => (
+                      <button key={val} type="button" aria-pressed={kind === val} className={`btn !py-2 !text-xs ${kind === val ? "btn-accent" : "btn-quiet"}`} onClick={() => setKind(val)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <label className="label">{kind === "online" ? "City or “Online”" : "Town or city"}
+                      <input autoFocus required={kind === "local"} maxLength={80} autoComplete="address-level2" className="field mt-1.5" value={location} onChange={(e) => setLocation(e.target.value)} placeholder={kind === "online" ? "Online" : "Austin, Manchester…"} />
+                    </label>
+                    <label className="label">Country
+                      <input required maxLength={80} autoComplete="country-name" className="field mt-1.5" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="United States, UK…" />
+                    </label>
+                  </div>
+                  <label className="label mt-4">Skills, background, or niche you like (optional)
+                    <input maxLength={240} className="field mt-1.5" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="Video, design, AI automation, fitness, hospitality…" />
+                  </label>
+                </>
+              )}
+
+              {ideaBusy && (
+                <div className="mt-6">
+                  <ThinkingLoader phases={hasIdea ? ["Stress-testing your idea", "Sharpening three angles", "Rating viability"] : ["Looking at your market", "Thinking of concrete offers", "Throwing out weak ones", "Rating the best three"]} interval={4000} />
+                </div>
+              )}
+              {error && <p className="bad mt-5" role="alert">{error}</p>}
+
+              <div className="mt-8 flex flex-wrap items-center gap-5">
+                <button className="btn btn-accent !px-7 !py-4 !text-base" disabled={ideaBusy}>
+                  {hasIdea ? "Sharpen into 3 angles" : "Get my 3 ideas"} <ArrowRight className="h-4 w-4" />
+                </button>
+                {hasIdea && customIdea.trim().length >= 10 && (
+                  <button type="button" disabled={ideaBusy} className="btn btn-quiet !py-4" onClick={() => { setPickedIdea(null); setError(""); setStep("goal"); }}>
+                    Skip straight to my plan
+                  </button>
+                )}
+                <button type="button" className={link} disabled={ideaBusy} onClick={() => { setError(""); setStep("mode"); }}>Back</button>
+              </div>
+            </motion.form>
+          )}
+
+          {step === "start-ideas" && (
+            <motion.div key="start-ideas" {...slide}>
+              <h1 className="text-4xl md:text-6xl">Pick one to launch</h1>
+              <p className="mt-2 text-label">{location ? `Built for ${location}. ` : ""}Ratings are the AI&rsquo;s own estimate, not a promise.</p>
+
+              <div className="mt-6 space-y-4">
+                {ideas.map((idea, i) => {
+                  const isOpen = openIdea === idea.id;
+                  return (
+                    <motion.article key={idea.id} {...enter(i * 2)} className="card p-6">
+                      <div className="flex items-start justify-between gap-4">
+                        <h2 className="text-3xl">{idea.name}</h2>
+                        <p className="shrink-0 text-right">
+                          <span className="font-display text-4xl">{idea.viability}</span>
+                          <span className="text-muted">/10</span>
+                          <span className="block text-xs text-muted">viability</span>
+                        </p>
+                      </div>
+                      <div className="mt-2 h-px bg-line">
+                        <motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${Math.min(10, Math.max(1, idea.viability)) * 10}%` }} transition={{ duration: 0.9, delay: 0.15 }} />
+                      </div>
+                      <p className="mt-4 text-lg">{idea.pitch}</p>
+                      <p className="mt-2 font-medium text-accent">{idea.price}</p>
+                      <p className="mt-2 text-sm text-muted">Risk: {idea.risk}</p>
+                      {isOpen && (
+                        <dl className="mt-4 space-y-3 border-t border-line pt-4 text-sm">
+                          {([
+                            ["Who buys", idea.whoBuys],
+                            ["What they get", idea.whatTheyGet],
+                            ["Free sample to make", idea.freeSample],
+                            ["How AI helps deliver it", idea.aiWorkflow],
+                            ["Message to send", idea.messageToSend],
+                            ["First 60 days", idea.sixtyDayPath],
+                          ] as const).map(([term, value]) => (
+                            <div key={term}><dt className="font-medium text-ink">{term}</dt><dd className="text-muted">{value}</dd></div>
+                          ))}
+                        </dl>
+                      )}
+                      <div className="mt-5 flex flex-wrap items-center gap-4">
+                        <button type="button" className="btn btn-accent" disabled={ideaBusy} onClick={() => { setPickedIdea(idea); setError(""); setStep("goal"); window.scrollTo(0, 0); }}>
+                          Start this one <ArrowRight className="h-4 w-4" />
+                        </button>
+                        <button type="button" className={link} aria-expanded={isOpen} onClick={() => setOpenIdea(isOpen ? "" : idea.id)}>
+                          {isOpen ? "Less" : "How it works"}
+                        </button>
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </div>
+
+              {ideaBusy && (
+                <div className="mt-6">
+                  <ThinkingLoader phases={["Throwing out weak ones", "Designing 3 fresh offers", "Rating viability"]} interval={4000} />
+                </div>
+              )}
+              {error && <p className="bad mt-5" role="alert">{error}</p>}
+
+              <div className="mt-6 flex flex-wrap gap-5">
+                <button type="button" className={link} disabled={ideaBusy} onClick={() => void generateIdeas()}>Give me 3 different ones</button>
+                <button type="button" className={link} disabled={ideaBusy} onClick={() => setStep("start-pick")}>Change my answers</button>
+              </div>
+            </motion.div>
+          )}
+
+          {step === "scale-business" && (
             <motion.form key={noSite ? "about" : "url"} {...slide} onSubmit={(e) => { e.preventDefault(); setError(""); setStep("goal"); }}>
               <h1 className="text-5xl leading-[0.95] md:text-8xl">{noSite ? "Tell us about it" : "What’s your website?"}</h1>
               {noSite ? (
                 <textarea autoFocus required minLength={10} maxLength={1500} rows={4} aria-label="Your business" className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
-                  value={about} onChange={(e) => setAbout(e.target.value)} placeholder="I clean ovens in Leeds for £60. I get most jobs from friends of friends." />
+                  value={about} onChange={(e) => setAbout(e.target.value)} placeholder="We run a boutique web studio in Austin charging $3,500 per site. Most work comes from referrals." />
               ) : (
                 <input autoFocus required maxLength={300} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Your website address" className="mt-10 w-full border-b border-strong bg-transparent pb-3 text-2xl outline-none placeholder:text-muted focus:border-accent md:text-4xl"
                   value={url} onChange={(e) => setUrl(e.target.value)} placeholder="yourbusiness.com" />
               )}
-              {noSite && <p className="mt-3 text-sm text-label">What you sell, what you charge and who buys. A new idea works too.</p>}
+              {noSite && <p className="mt-3 text-sm text-label">What you sell, what you charge, and who buys.</p>}
               {error && <p className="bad mt-5" role="alert">{error}</p>}
               <div className="mt-8 flex flex-wrap items-center gap-6">
                 <button className="btn btn-accent !px-7 !py-4 !text-base">Next <ArrowRight className="h-4 w-4" /></button>
                 <button type="button" className={link} onClick={() => { setNoSite(!noSite); setError(""); }}>{noSite ? "Use my website instead" : "I don’t have a website"}</button>
+                <button type="button" className={link} onClick={() => { setError(""); setStep("mode"); }}>Starting a new business instead?</button>
               </div>
             </motion.form>
           )}
 
           {step === "goal" && (
             <motion.div key="goal" {...slide}>
-              <h1 className="text-5xl leading-[0.95] md:text-8xl">What do you want most?</h1>
+              <p className="text-sm text-label">{summaryLabel}</p>
+              <h1 className="mt-2 text-5xl leading-[0.95] md:text-8xl">What do you want most?</h1>
               <div className="mt-10 border-t border-strong">
-                {GOALS.map((g) => (
-                  <button key={g} onClick={() => { setGoal(g); setStep("hard"); }} className="group flex w-full cursor-pointer items-center justify-between border-b border-strong py-6 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4">
+                {goals.map((g) => (
+                  <button key={g} type="button" onClick={() => { setGoal(g); setError(""); setStep("hard"); }} className="group flex w-full cursor-pointer items-center justify-between border-b border-strong py-6 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4">
                     <span className="font-display text-3xl md:text-4xl">{g}</span><ArrowRight className="h-6 w-6 transition-transform duration-300 group-hover:translate-x-1" />
                   </button>
                 ))}
               </div>
-              <button className={`mt-6 ${link}`} onClick={() => setStep("business")}>{noSite ? "Change what I wrote" : `Not ${url}?`}</button>
+              <div className="mt-6 flex flex-wrap gap-5">
+                <button
+                  type="button"
+                  className={link}
+                  onClick={() => {
+                    if (mode === "start") setStep(ideas.length ? "start-ideas" : "start-pick");
+                    else setStep("scale-business");
+                  }}
+                >
+                  {mode === "start" ? "Change my idea" : noSite ? "Change what I wrote" : `Not ${url}?`}
+                </button>
+                <button type="button" className={link} onClick={() => { setPickedIdea(null); setStep("mode"); }}>
+                  Switch between Start &amp; Scale
+                </button>
+              </div>
             </motion.div>
           )}
 
           {step === "hard" && (
             <motion.form key="hard" {...slide} onSubmit={(e) => { e.preventDefault(); void write(); }}>
-              <h1 className="text-5xl leading-[0.95] md:text-8xl">What&rsquo;s the hardest part right now?</h1>
-              <textarea autoFocus maxLength={1000} rows={3} aria-label="The hardest part" className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl" value={hard} onChange={(e) => setHard(e.target.value)} placeholder="Winter is dead, and people go quiet after I send a price." />
-              <p className="mt-3 text-sm text-label">A website can&rsquo;t tell us this, and it shapes your plan the most.</p>
+              <p className="text-sm text-label">{summaryLabel} · {goal}</p>
+              <h1 className="mt-2 text-5xl leading-[0.95] md:text-7xl">{mode === "start" ? "What’s the biggest thing in your way?" : "What’s the hardest part right now?"}</h1>
+              <textarea
+                autoFocus
+                maxLength={1000}
+                rows={3}
+                aria-label="The hardest part"
+                className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
+                value={hard}
+                onChange={(e) => setHard(e.target.value)}
+                placeholder={mode === "start" ? "I don't know who to message first, or how to price it without sounding cheap." : "People visit the site and leave without asking, or go quiet after I send a price."}
+              />
+              <p className="mt-3 text-sm text-label">{mode === "start" ? "Optional — helps us tailor your first five launch moves." : "A website can’t tell us this, and it shapes your plan the most."}</p>
+              {error && <p className="bad mt-5" role="alert">{error}</p>}
               <div className="mt-8 flex flex-wrap items-center gap-6">
-                <button className="btn btn-accent !px-7 !py-4 !text-base">Make my plan <ArrowRight className="h-4 w-4" /></button>
-                <button type="button" className={link} onClick={() => setStep("goal")}>Back</button>
+                <button className="btn btn-accent !px-7 !py-4 !text-base">{error ? "Try again" : mode === "start" ? "Build my launch plan" : "Make my plan"} <ArrowRight className="h-4 w-4" /></button>
+                <button type="button" className={link} onClick={() => { setError(""); setStep("goal"); }}>Back</button>
               </div>
             </motion.form>
           )}
 
           {step === "writing" && (
             <motion.div key="writing" {...slide} className="flex flex-col items-center text-center" role="status">
-              <div className="scale-[2]"><ThinkingOrb state={noSite ? "solving" : "searching"} size={64} theme={theme} /></div>
-              <h1 className="mt-14 text-4xl md:text-6xl">Writing your plan</h1>
-              <div className="mt-6"><ThinkingLoader phases={[noSite ? "Reading what you wrote" : `Reading ${url}`, "Looking at your market", "Choosing five moves", "Drafting your page"]} interval={4000} /></div>
+              <div className="scale-[2]"><ThinkingOrb state={mode === "start" || noSite ? "solving" : "searching"} size={64} theme={theme} /></div>
+              <h1 className="mt-14 text-4xl md:text-6xl">{mode === "start" ? "Building your launch blueprint" : "Writing your plan"}</h1>
+              <div className="mt-6">
+                <ThinkingLoader
+                  phases={
+                    mode === "start"
+                      ? ["Sharpening your offer & pricing", "Drafting your live offer page", "Choosing your first five launch moves", "Preparing your starter quote"]
+                      : [noSite ? "Reading what you wrote" : `Reading ${url}`, "Looking at your market", "Choosing five moves", "Drafting your page"]
+                  }
+                  interval={4000}
+                />
+              </div>
               <p className="mt-6 text-sm text-label">Usually under a minute.</p>
             </motion.div>
           )}

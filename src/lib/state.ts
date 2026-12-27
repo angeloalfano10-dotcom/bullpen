@@ -2,6 +2,7 @@
 import type { SiteCheck } from "./site-check";
 
 export type AgentId = "elena" | "marcus" | "sam" | "maya";
+export type Mode = "start" | "scale";
 
 export interface Business {
   name: string;
@@ -11,7 +12,79 @@ export interface Business {
   /** The one thing holding it back. */
   problem?: string;
   goal?: string;
+  location?: string;
+  country?: string;
+  icp?: string;
+  pricing?: string;
+  freeSample?: string;
+  aiWorkflow?: string;
+  sixtyDayPath?: string;
+  risk?: string;
+  viability?: number;
+  leadQuery?: { who: string; where: string };
+  outreachScript?: string;
 }
+
+export interface BusinessIdea {
+  id: string;
+  name: string;
+  pitch: string;
+  whoBuys: string;
+  whatTheyGet: string;
+  price: string;
+  currency?: string;
+  whyTheyPay: string;
+  freeSample: string;
+  aiWorkflow: string;
+  whereToFind: string;
+  messageToSend: string;
+  sixtyDayPath: string;
+  points: string[];
+  viability: number;
+  risk: string;
+  firstLeadSearch: { who: string; where: string };
+  starterQuote: {
+    title: string;
+    intro: string;
+    lines: { label: string; amount: number }[];
+  };
+}
+
+export interface Prospect {
+  name: string;
+  why: string;
+  link: string;
+  email: string;
+  phone: string;
+  opener?: string;
+  whatsapp?: string;
+  social?: string;
+}
+
+export type ChatArtifact =
+  | {
+      type: "page_draft";
+      draft: { headline: string; subheadline: string; points: string[]; price: string; button: string };
+    }
+  | {
+      type: "quote_created";
+      quoteId: string;
+      title: string;
+      total: number;
+      currency?: string;
+    }
+  | {
+      type: "outreach_draft";
+      channel: "email" | "whatsapp" | "dm";
+      subject?: string;
+      body: string;
+      customerId?: string;
+      customerName?: string;
+    }
+  | {
+      type: "prospects_found";
+      prospects: Prospect[];
+    };
 
 /** One change in the growth plan. */
 export interface Fix {
@@ -47,6 +120,7 @@ export interface Message {
   from: "you" | "agent";
   text: string;
   taskId?: string;
+  artifact?: ChatArtifact;
   createdAt: string;
 }
 
@@ -100,6 +174,7 @@ export interface Quote {
 }
 
 export interface State {
+  mode: Mode;
   business: Business | null;
   fixes: Fix[];
   /** The latest check of their website, with past scores. */
@@ -120,6 +195,7 @@ export interface State {
 }
 
 export const emptyState = (): State => ({
+  mode: "scale",
   business: null,
   fixes: [],
   site: null,
@@ -135,12 +211,40 @@ export const emptyState = (): State => ({
   usage: { month: "", count: 0 },
 });
 
+/** Caps finished/failed tasks so a single account record cannot grow without bound. */
+export function pruneTasks(tasks: Task[], max = 60): Task[] {
+  if (tasks.length <= max) return tasks;
+  const active = new Set(tasks.filter((t) => t.status === "running" || t.status === "proposed").map((t) => t.id));
+  const removable = tasks
+    .filter((t) => !active.has(t.id))
+    .sort((a, b) => Date.parse(a.updatedAt || a.createdAt) - Date.parse(b.updatedAt || b.createdAt));
+  const dropCount = Math.max(0, tasks.length - max);
+  const drop = new Set(removable.slice(0, dropCount).map((t) => t.id));
+  return tasks.filter((t) => !drop.has(t.id));
+}
+
 /** Fills in anything a record saved by an older version is missing. */
-export function upgrade(saved: State & { signups?: { email: string; at: string }[] }): State {
+export function upgrade(saved: Partial<State> & { signups?: { email: string; at: string }[] }): State {
   const { signups = [], ...rest } = saved;
-  const state = { ...emptyState(), ...rest };
+  const state: State = { ...emptyState(), ...rest, mode: rest.mode === "start" ? "start" : "scale" };
+  state.tasks = pruneTasks(state.tasks);
   // Emails once collected in a plain list are customers now.
-  const known = new Set(state.customers.map((c) => c.email));
-  const moved = signups.filter((s) => !known.has(s.email)).map((s): Customer => ({ id: `signup-${s.email}`, name: s.email.split("@")[0], email: s.email, phone: "", need: "", link: "", source: "page", stage: "new", createdAt: s.at, log: [{ id: "joined", at: s.at, text: "Left their email on your page" }] }));
+  const known = new Set(state.customers.map((c) => c.email.toLowerCase()));
+  const moved = signups
+    .filter((s) => !known.has(s.email.toLowerCase()))
+    .map(
+      (s): Customer => ({
+        id: `signup-${s.email.toLowerCase()}`,
+        name: s.email.split("@")[0],
+        email: s.email.toLowerCase(),
+        phone: "",
+        need: "",
+        link: "",
+        source: "page",
+        stage: "new",
+        createdAt: s.at,
+        log: [{ id: "joined", at: s.at, text: "Left their email on your page" }],
+      })
+    );
   return moved.length ? { ...state, customers: [...moved, ...state.customers] } : state;
 }

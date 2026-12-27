@@ -21,8 +21,9 @@ export default function Customers() {
   const [text, setText] = React.useState("");
   const [limit, setLimit] = React.useState(50);
   React.useEffect(() => {
-    const ask = window.location.search.slice(1);
-    if (ask === "add" || ask === "find") setTool(ask);
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("find")) setTool("find");
+    else if (params.has("add")) setTool("add");
   }, []);
 
   const looking = text.trim().toLowerCase();
@@ -59,7 +60,7 @@ export default function Customers() {
                 </button>
               ))}
             </div>
-            {state.customers.length > 8 && <input className="field ml-auto !w-56" aria-label="Search customers" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />}
+            {state.customers.length > 3 && <input className="field ml-auto !w-56" aria-label="Search customers" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />}
           </div>
           <ul className="border-t border-line">
             {list.slice(0, limit).map((c, i) => (

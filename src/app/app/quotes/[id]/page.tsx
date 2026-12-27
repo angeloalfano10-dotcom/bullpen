@@ -4,12 +4,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Check, Copy, Eye, Mail, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, Eye, Files, Mail, MessageCircle, Plus, X } from "lucide-react";
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
 import { QuoteView } from "@/components/quote-view";
 import { CURRENCIES, money, niceDay, total } from "@/lib/money";
 import type { Quote } from "@/lib/state";
+import type { View } from "@/lib/view";
 
 type Draft = Pick<Quote, "id" | "customerId" | "title" | "intro" | "lines" | "note" | "currency">;
 const line = (text = "", qty = 1, price = 0) => ({ id: crypto.randomUUID(), text, qty, price });
@@ -85,22 +86,73 @@ function Editor({ saved }: { saved: Quote }) {
   const router = useRouter();
   const [q, setQ] = React.useState<Draft>(() => ({ id: saved.id, customerId: saved.customerId, title: saved.title, intro: saved.intro, lines: saved.lines.length ? saved.lines : [line()], note: saved.note, currency: saved.currency }));
   const [busy, setBusy] = React.useState(false);
+  const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved">("idle");
+  const [newName, setNewName] = React.useState("");
+  const [addingCustomer, setAddingCustomer] = React.useState(false);
+  const open = state.customers.filter((c) => c.stage !== "lost");
+  const assigned = state.customers.find((c) => c.id === q.customerId);
   const set = (patch: Partial<Draft>) => setQ((old) => ({ ...old, ...patch }));
   const change = (id: string, patch: Partial<Quote["lines"][number]>) => set({ lines: q.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
-  const store = () => act({ type: "saveQuote", quote: q });
+
+  const addQuickCustomer = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!newName.trim() || addingCustomer) return;
+    setAddingCustomer(true);
+    const id = crypto.randomUUID();
+    if (await act({ type: "addCustomers", source: "you", people: [{ id, name: newName.trim() }] })) {
+      set({ customerId: id });
+      setNewName("");
+    }
+    setAddingCustomer(false);
+  };
+
+  const store = async () => {
+    setSaveState("saving");
+    const ok = await act({ type: "saveQuote", quote: q });
+    setSaveState(ok ? "saved" : "idle");
+    return ok;
+  };
 
   // Keeps the draft as you type.
   const first = React.useRef(true);
   React.useEffect(() => {
     if (first.current) return void (first.current = false);
-    const timer = setTimeout(store, 900);
+    setSaveState("saving");
+    const timer = setTimeout(() => void store(), 900);
     return () => clearTimeout(timer);
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const missing = q.lines.some((l) => l.text.trim() && !l.price);
+  const canSend = Boolean(q.customerId && q.title.trim()) && total(q) > 0;
+
   return (
     <div className="mt-4">
-      <p className="text-label">Quote for {state.customers.find((c) => c.id === q.customerId)?.name}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-label">{assigned ? `Quote for ${assigned.name}` : "Starter quote — pick a customer before sending"}</p>
+        {saveState !== "idle" && (
+          <span className={`text-xs ${saveState === "saved" ? "text-accent" : "text-muted"}`} role="status">
+            {saveState === "saving" ? "Saving…" : "Saved"}
+          </span>
+        )}
+      </div>
+      {!assigned && (
+        <div className="card mt-3 flex flex-wrap items-end gap-3 p-4">
+          {open.length > 0 && (
+            <label className="label min-w-[12rem] flex-1">Assign to a customer
+              <select className="field mt-1.5" value={q.customerId} onChange={(e) => set({ customerId: e.target.value })}>
+                <option value="">Choose a customer…</option>
+                {open.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          )}
+          <form onSubmit={addQuickCustomer} className="flex min-w-[14rem] flex-1 items-end gap-2">
+            <label className="label flex-1">{open.length > 0 ? "Or add a new customer" : "Customer name"}
+              <input maxLength={120} className="field mt-1.5" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Alex Rivera" />
+            </label>
+            <button className="btn btn-quiet shrink-0" disabled={!newName.trim() || addingCustomer}>{addingCustomer ? "Adding…" : "Add"}</button>
+          </form>
+        </div>
+      )}
       <input aria-label="Title" maxLength={120} className="font-display mt-1 w-full border-b border-transparent bg-transparent text-4xl tracking-[-0.022em] outline-none placeholder:text-muted hover:border-line focus:border-accent md:text-6xl" value={q.title} onChange={(e) => set({ title: e.target.value })} placeholder="Name this quote" />
       <label className="label mt-8">What you understood<textarea rows={3} maxLength={1500} className="field mt-1.5" value={q.intro} onChange={(e) => set({ intro: e.target.value })} /></label>
 
@@ -125,21 +177,46 @@ function Editor({ saved }: { saved: Quote }) {
 
       <label className="label mt-8">What happens next, and any terms<textarea rows={3} maxLength={1500} className="field mt-1.5" value={q.note} onChange={(e) => set({ note: e.target.value })} placeholder="50% to book the date, the rest on delivery. This price holds for 30 days." /></label>
       <div className="mt-8 flex flex-wrap items-center gap-5">
-        <button className="btn btn-accent !px-6 !py-3.5 !text-base" disabled={busy || !q.title.trim() || total(q) <= 0} onClick={async () => { setBusy(true); if (await store()) await act({ type: "sendQuote", id: q.id }); setBusy(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Get the link to send</button>
+        <button className="btn btn-accent !px-6 !py-3.5 !text-base" disabled={busy || !canSend} onClick={async () => { setBusy(true); if (await store()) await act({ type: "sendQuote", id: q.id }); setBusy(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Get the link to send</button>
         <button className="cursor-pointer text-sm text-muted underline underline-offset-4" onClick={async () => { if (confirm("Delete this quote?") && (await act({ type: "deleteQuote", id: q.id }))) router.replace("/app/quotes"); }}>Delete</button>
       </div>
+      {!canSend && (
+        <p className="mt-3 text-sm text-muted">
+          {!q.customerId ? "Pick a customer, add a title, and add at least one priced line" : "Add a title and at least one priced line"}
+        </p>
+      )}
     </div>
   );
 }
 
 function Sent({ quote: q }: { quote: Quote }) {
-  const { state, act, reload } = useApp();
+  const { state, setState, act, reload } = useApp();
   const router = useRouter();
   const [copied, setCopied] = React.useState(false);
+  const [duplicating, setDuplicating] = React.useState(false);
+  const [dupError, setDupError] = React.useState("");
   const c = state.customers.find((x) => x.id === q.customerId);
   const url = `${window.location.origin}/q/${q.id}`;
   const message = `Hi ${c?.name ?? ""},\n\nHere's your quote for ${q.title}:\n${url}\n\nYou can accept it right there, or reply with any questions.\n\n${state.business?.name ?? ""}`;
+  const whatsapp = c?.phone && (c.phone.trim().startsWith("+") || c.phone.startsWith("00")) ? c.phone.replace(/\D/g, "").replace(/^00/, "") : "";
+
   React.useEffect(() => void reload(), [reload]);
+
+  const duplicate = async () => {
+    setDuplicating(true);
+    setDupError("");
+    try {
+      const res = await request<(View & { id?: string; quoteId?: string }) | { ok?: boolean; id?: string; quoteId?: string }>("/api/action", { type: "duplicateQuote", id: q.id });
+      const newId = res.id ?? res.quoteId;
+      if ("fixes" in res && Array.isArray(res.fixes)) setState(res as View);
+      else await reload();
+      if (newId) router.push(`/app/quotes/${newId}`);
+    } catch (err) {
+      setDupError((err as Error).message);
+    }
+    setDuplicating(false);
+  };
+
   return (
     <div className="mt-4">
       <h1 className="text-4xl leading-[1.02] md:text-6xl">
@@ -154,16 +231,20 @@ function Sent({ quote: q }: { quote: Quote }) {
         <div className="mt-6 flex flex-wrap gap-2">
           <button className="btn btn-accent" onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy the link"}</button>
           {c?.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(q.title)}&body=${encodeURIComponent(message)}`}><Mail className="h-4 w-4" /> Email it</a>}
+          <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           <a className="btn btn-quiet" href={`/q/${q.id}?preview`} target="_blank" rel="noreferrer"><Eye className="h-4 w-4" /> See what they see</a>
           <button className="btn btn-quiet" onClick={() => act({ type: "reviseQuote", id: q.id })}>Change it</button>
+          <button className="btn btn-quiet" disabled={duplicating} onClick={duplicate}><Files className="h-4 w-4" /> {duplicating ? "Duplicating…" : "Duplicate quote"}</button>
         </div>
       )}
       {q.status !== "sent" && (
         <div className="mt-6 flex flex-wrap gap-2">
           <Link className="btn btn-accent" href={`/app/customers/${q.customerId}`}>Write to {c?.name}</Link>
           {q.status === "declined" && <button className="btn btn-quiet" onClick={() => act({ type: "reviseQuote", id: q.id })}>Change it</button>}
+          <button className="btn btn-quiet" disabled={duplicating} onClick={duplicate}><Files className="h-4 w-4" /> {duplicating ? "Duplicating…" : "Duplicate quote"}</button>
         </div>
       )}
+      {dupError && <p className="bad mt-4" role="alert">{dupError}</p>}
       <div className="card mt-10 p-6 md:p-10"><QuoteView quote={q} from={state.business?.name ?? ""} to={c?.name ?? ""} /></div>
       <button className="mt-6 cursor-pointer text-sm text-muted underline underline-offset-4" onClick={async () => { if (confirm("Delete this quote? The link will stop working.") && (await act({ type: "deleteQuote", id: q.id }))) router.replace("/app/quotes"); }}>Delete this quote</button>
     </div>

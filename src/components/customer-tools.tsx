@@ -3,13 +3,25 @@
 // The two ways to fill the customer list: type or paste people you know, or have Marcus find new ones.
 import * as React from "react";
 import { motion } from "motion/react";
-import { Check, ExternalLink } from "lucide-react";
+import { Check, ExternalLink, MessageCircle } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
 import { enter } from "./fx";
 import { useTheme } from "./theme";
-import type { Prospect } from "@/lib/find";
+import type { Prospect } from "@/lib/state";
+
+const FIND_CACHE = "bullpen-find-cache";
+
+function safeHref(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    return new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`).href;
+  } catch {
+    return "";
+  }
+}
 
 /** Reads one person per line, in any order: "Ana Borg, ana@shop.com, +356 9912 3456". */
 export function readPeople(text: string) {
@@ -51,48 +63,156 @@ export function AddPeople({ close }: { close: () => void }) {
 export function FindPeople({ close }: { close: () => void }) {
   const { state, act } = useApp();
   const theme = useTheme();
-  const [who, setWho] = React.useState("");
-  const [where, setWhere] = React.useState("");
+  const defaultWho = state.business?.leadQuery?.who || state.business?.customers || state.business?.icp || "";
+  const defaultWhere = state.business?.leadQuery?.where || state.business?.location || state.business?.country || "";
+
+  const [who, setWho] = React.useState(defaultWho);
+  const [where, setWhere] = React.useState(defaultWhere);
   const [busy, setBusy] = React.useState(false);
+  const [savingAll, setSavingAll] = React.useState(false);
+  const [searched, setSearched] = React.useState(false);
   const [error, setError] = React.useState("");
   const [found, setFound] = React.useState<Prospect[]>([]);
-  const saved = new Set(state.customers.map((c) => c.link));
+
+  // Restore last search results from sessionStorage so closing doesn't lose paid search results.
+  React.useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(FIND_CACHE);
+      if (!raw) return;
+      const cached = JSON.parse(raw) as { who?: string; where?: string; found?: Prospect[] };
+      if (cached.who) setWho(cached.who);
+      if (cached.where !== undefined) setWhere(cached.where);
+      if (Array.isArray(cached.found) && cached.found.length > 0) {
+        setFound(cached.found);
+        setSearched(true);
+      }
+    } catch {
+      // Ignore malformed cache
+    }
+  }, []);
+
+  const saved = new Set(state.customers.map((c) => c.link).filter(Boolean));
+  const unsaved = found.filter((p) => !saved.has(p.link));
 
   const search = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setSearched(false);
     try {
-      setFound((await request<{ found: Prospect[] }>("/api/find", { who, where })).found);
+      const res = await request<{ found: Prospect[] }>("/api/find", { who, where });
+      const list = Array.isArray(res.found) ? res.found : [];
+      setFound(list);
+      setSearched(true);
+      try {
+        sessionStorage.setItem(FIND_CACHE, JSON.stringify({ who, where, found: list }));
+      } catch {
+        // Ignore storage quota issues
+      }
     } catch (err) {
       setError((err as Error).message);
     }
     setBusy(false);
   };
-  const keep = (p: Prospect) => act({ type: "addCustomers", source: "search", people: [{ name: p.name, email: p.email, phone: p.phone, link: p.link, need: p.why }] });
+
+  const toPerson = (p: Prospect) => ({
+    name: p.name.slice(0, 120),
+    email: p.email.slice(0, 200),
+    phone: p.phone.slice(0, 40),
+    link: safeHref(p.link),
+    need: (p.opener ? `${p.why} — Opener: ${p.opener}` : p.why).slice(0, 400),
+  });
+
+  const keep = (p: Prospect) => act({ type: "addCustomers", source: "search", people: [toPerson(p)] });
+
+  const keepAll = async () => {
+    if (!unsaved.length) return;
+    setSavingAll(true);
+    await act({ type: "addCustomers", source: "search", people: unsaved.map(toPerson) });
+    setSavingAll(false);
+  };
 
   return (
     <motion.section {...enter()} className="card mt-6 p-6">
       <form onSubmit={search} className="grid items-end gap-3 md:grid-cols-[1.4fr_1fr_auto]">
-        <label className="label">Who would you like to work for?<input autoFocus required minLength={3} maxLength={200} className="field mt-1.5" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Boutique hotels" /></label>
-        <label className="label">Where?<input maxLength={120} className="field mt-1.5" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="Town, region or country" /></label>
-        <button className="btn btn-accent !py-3" disabled={busy}>Search</button>
+        <label className="label">Who would you like to work for?
+          <input autoFocus required minLength={3} maxLength={200} className="field mt-1.5" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Boutique hotels" />
+        </label>
+        <label className="label">Where?
+          <input maxLength={120} className="field mt-1.5" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="Town, region or country" />
+        </label>
+        <button className="btn btn-accent !py-3" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
       </form>
-      {busy && <div className="mt-6 flex items-center gap-3" role="status"><ThinkingOrb state="searching" size={32} theme={theme} /><ThinkingLoader phases={["Marcus is searching the web", "Opening each website", "Looking for ways to reach them"]} interval={3500} /></div>}
+
+      {busy && (
+        <div className="mt-6 flex items-center gap-3" role="status">
+          <ThinkingOrb state="searching" size={32} theme={theme} />
+          <ThinkingLoader phases={["Marcus is searching the web", "Opening each website", "Looking for ways to reach them"]} interval={3500} />
+        </div>
+      )}
+
       {error && <p className="bad mt-4" role="alert">{error}</p>}
+
+      {!busy && searched && found.length === 0 && !error && (
+        <div className="mt-6 border-t border-line pt-5">
+          <p className="font-medium">No verified matches turned up.</p>
+          <p className="mt-1 text-sm text-muted">Try a wider area, leave the location blank for online businesses, or describe the kind of customer more broadly.</p>
+        </div>
+      )}
+
       {!busy && found.length > 0 && (
         <>
-          <ul className="mt-6 border-t border-line">
-            {found.map((p, i) => (
-              <motion.li key={p.link} {...enter(i)} className="flex items-start gap-4 border-b border-line py-4">
-                <div className="min-w-0 flex-1">
-                  <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium hover:underline">{p.name} <ExternalLink className="h-3.5 w-3.5 text-muted" /></a>
-                  <p className="mt-1 text-sm text-label">{p.why}</p>
-                  <p className="mt-1 break-words text-sm text-muted">{[p.email, p.phone].filter(Boolean).join(", ") || "No contact details on their website"}</p>
-                </div>
-                {saved.has(p.link) ? <span className="flex items-center gap-1.5 py-2 text-sm text-accent"><Check className="h-4 w-4" /> Saved</span> : <button className="btn btn-quiet shrink-0" onClick={() => keep(p)}>Save</button>}
-              </motion.li>
-            ))}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-label">{found.length} verified {found.length === 1 ? "business" : "businesses"} found</p>
+            {unsaved.length > 0 ? (
+              <button className="btn btn-accent" disabled={savingAll} onClick={keepAll}>
+                {savingAll ? "Saving…" : `Save all (${unsaved.length})`}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-sm text-accent"><Check className="h-4 w-4" /> All saved</span>
+            )}
+          </div>
+          <ul className="mt-3 border-t border-line">
+            {found.map((p, i) => {
+              const siteUrl = safeHref(p.link);
+              const waUrl = p.whatsapp ? safeHref(p.whatsapp) : "";
+              const socialUrl = p.social ? safeHref(p.social) : "";
+              return (
+                <motion.li key={p.link || `${p.name}-${i}`} {...enter(i)} className="flex items-start gap-4 border-b border-line py-4">
+                  <div className="min-w-0 flex-1">
+                    {siteUrl ? (
+                      <a href={siteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium hover:underline">
+                        {p.name} <ExternalLink className="h-3.5 w-3.5 text-muted" />
+                      </a>
+                    ) : (
+                      <p className="font-medium">{p.name}</p>
+                    )}
+                    <p className="mt-1 text-sm text-label">{p.why}</p>
+                    {p.opener && (
+                      <p className="mt-1.5 text-sm"><span className="text-muted">Opener:</span> {p.opener}</p>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+                      <span className="break-words">{[p.email, p.phone].filter(Boolean).join(", ") || (!waUrl && !socialUrl ? "No contact details on their website" : "")}</span>
+                      {waUrl && (
+                        <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
+                          <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                        </a>
+                      )}
+                      {socialUrl && (
+                        <a href={socialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
+                          Social <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                  {saved.has(p.link) ? (
+                    <span className="flex items-center gap-1.5 py-2 text-sm text-accent"><Check className="h-4 w-4" /> Saved</span>
+                  ) : (
+                    <button className="btn btn-quiet shrink-0" onClick={() => keep(p)}>Save</button>
+                  )}
+                </motion.li>
+              );
+            })}
           </ul>
           <p className="mt-4 text-sm text-muted">Every website here opened just now, and contact details come from the site itself. Many countries limit unasked-for sales emails, so check your local rules and write to people one at a time.</p>
         </>

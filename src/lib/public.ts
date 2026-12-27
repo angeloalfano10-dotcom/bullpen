@@ -14,15 +14,36 @@ async function claim(key: string, userId: string): Promise<boolean> {
   return taken.modified || (await ownerOf(key)) === userId;
 }
 
-/** Reserve a page address, adding a number if someone else has it. */
+/** Reserve a page address, adding a number if someone else has it. Always claims the returned slug. */
 export async function claimSlug(wanted: string, userId: string): Promise<string> {
+  const base = wanted.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "business";
   for (let n = 1; n < 50; n++) {
-    const slug = n === 1 ? wanted : `${wanted}-${n}`;
+    const slug = n === 1 ? base : `${base}-${n}`;
     if (await claim(`slug/${slug}`, userId)) return slug;
   }
-  return `${wanted}-${userId.slice(0, 8)}`;
+  const suffix = userId.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 8) || newId().slice(0, 8);
+  for (let n = 0; n < 10; n++) {
+    const slug = `${base}-${suffix}${n ? `-${n}` : ""}`.slice(0, 60);
+    if (await claim(`slug/${slug}`, userId)) return slug;
+  }
+  const unique = `${base.slice(0, 36)}-${newId()}`.slice(0, 60);
+  await claim(`slug/${unique}`, userId);
+  return unique;
 }
+
 export const claimQuote = (id: string, userId: string) => claim(`quote/${id}`, userId);
+
+/** Best-effort cleanup of slug/quote pointer blobs owned by this user. */
+async function release(key: string, userId: string): Promise<void> {
+  if (!hosted()) return;
+  try {
+    if ((await ownerOf(key)) === userId) await blobs().delete(key);
+  } catch {
+    // Cleanup is best-effort.
+  }
+}
+export const releaseSlug = (slug: string, userId: string) => release(`slug/${slug}`, userId);
+export const releaseQuote = (id: string, userId: string) => release(`quote/${id}`, userId);
 
 async function onPage<T>(slug: string, work: () => T): Promise<T | null> {
   const owner = await ownerOf(`slug/${slug}`);
@@ -30,17 +51,63 @@ async function onPage<T>(slug: string, work: () => T): Promise<T | null> {
   return runWithData(owner, "", async () => (getState().page?.published && getState().page!.slug === slug ? work() : null));
 }
 
-export const findPage = (slug: string) => onPage(slug, () => ({ page: getState().page!, business: getState().business?.name ?? "" }));
+export const findPage = (slug: string) =>
+  onPage(slug, () => ({
+    page: getState().page!,
+    business: getState().business?.name ?? "",
+    pro: getState().billing.pro,
+  }));
 
-export const countVisit = (slug: string) =>
-  onPage(slug, () => {
-    const state = getState();
-    const today = day();
-    const kept = Object.entries(state.visits).filter(([d]) => d > day(-90));
-    state.visits = { ...Object.fromEntries(kept), [today]: { count: (state.visits[today]?.count ?? 0) + 1 } };
-    save();
-    return true;
-  });
+/** Records a page visit without contending on the user's main state blob when hosted. */
+export async function countVisit(slug: string): Promise<boolean | null> {
+  const owner = await ownerOf(`slug/${slug}`);
+  if (!owner) return null;
+  const today = day();
+  if (!hosted()) {
+    return onPage(slug, () => {
+      const state = getState();
+      const kept = Object.entries(state.visits).filter(([d]) => d > day(-90));
+      state.visits = { ...Object.fromEntries(kept), [today]: { count: (state.visits[today]?.count ?? 0) + 1 } };
+      save();
+      return true;
+    });
+  }
+  const key = `visits/${owner}/${today}`;
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const entry = await blobs().getWithMetadata(key, { type: "text" });
+      const prev = entry ? Number.parseInt(entry.data, 10) || 0 : 0;
+      const res = await blobs().set(key, String(prev + 1), entry?.etag ? { onlyIfMatch: entry.etag } : { onlyIfNew: true });
+      if (res.modified) return true;
+    }
+  } catch (err) {
+    console.warn("Visit count skipped:", err);
+  }
+  return true;
+}
+
+/** Reads per-day visit blobs for the last N days (hosted only; local uses state.visits directly). */
+export async function readVisits(userId: string, days = 30): Promise<Record<string, { count: number }>> {
+  if (!hosted()) return {};
+  const cutoff = day(-days);
+  const prefix = `visits/${userId}/`;
+  try {
+    const listed = await blobs().list({ prefix });
+    const recent = listed.blobs.filter((b) => b.key.slice(prefix.length) > cutoff);
+    if (!recent.length) return {};
+    const entries = await Promise.all(
+      recent.map(async (b) => {
+        const raw = await blobs().get(b.key, { type: "text" }).catch(() => null);
+        const count = raw ? Number.parseInt(raw, 10) || 0 : 0;
+        return [b.key.slice(prefix.length), { count }] as const;
+      })
+    );
+    return Object.fromEntries(entries.filter(([, v]) => v.count > 0));
+  } catch (err) {
+    console.warn("Could not read visits:", err);
+    return {};
+  }
+}
 
 export interface Enquiry {
   name: string;
@@ -54,18 +121,29 @@ export const addEnquiry = (slug: string, from: Enquiry) =>
   onPage(slug, () => {
     const state = getState();
     const at = new Date().toISOString();
+    const email = from.email.trim().toLowerCase();
     const recent = state.customers.filter((c) => c.source === "page" && Date.now() - Date.parse(c.createdAt) < 86_400_000).length;
     if (recent >= 200 || state.customers.length >= 5000) throw new LlmError("This page can't take more messages today. Please try tomorrow.", 429);
     const entry = { id: newId(), at, text: from.message ? `They wrote: ${from.message}` : "Got in touch through your page" };
-    const known = state.customers.find((c) => c.email === from.email);
+    const known = state.customers.find((c) => c.email.toLowerCase() === email);
     if (known) {
       known.log = [...known.log, entry].slice(-100);
       known.phone ||= from.phone;
       known.need ||= from.message;
-      known.followUp = day();
-      if (known.stage === "lost") known.stage = "talking";
+      if (known.stage !== "lost") known.followUp = day();
     } else {
-      const customer: Customer = { id: newId(), name: from.name, email: from.email, phone: from.phone, need: from.message, link: "", source: "page", stage: "new", createdAt: at, log: [entry] };
+      const customer: Customer = {
+        id: newId(),
+        name: from.name,
+        email,
+        phone: from.phone,
+        need: from.message,
+        link: "",
+        source: "page",
+        stage: "new",
+        createdAt: at,
+        log: [entry],
+      };
       state.customers = [customer, ...state.customers];
     }
     save();
@@ -112,7 +190,14 @@ export const answerQuote = (id: string, version: string, yes: boolean, name: str
     const c = customerOf(quote.customerId);
     if (c) {
       addLog(c, `${yes ? "Accepted" : "Turned down"} your quote: ${quote.title}, ${money(total(quote), quote.currency)}`);
-      if (yes) Object.assign(c, { stage: "won", wonAt: at, value: getState().quotes.filter((q) => q.customerId === c.id && q.status === "accepted" && q.currency === quote.currency).reduce((n, q) => n + total(q), 0) });
+      if (yes)
+        Object.assign(c, {
+          stage: "won",
+          wonAt: at,
+          value: getState()
+            .quotes.filter((q) => q.customerId === c.id && q.status === "accepted" && q.currency === quote.currency)
+            .reduce((n, q) => n + total(q), 0),
+        });
       c.followUp = day();
     }
     save();

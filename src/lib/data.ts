@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getStore } from "@netlify/blobs";
 import { merge } from "./merge";
-import { emptyState, upgrade, type State } from "./state";
+import { emptyState, pruneTasks, upgrade, type State } from "./state";
 
 export const hosted = (): boolean =>
   Boolean(
@@ -22,6 +22,8 @@ interface RequestData {
   origin: string;
   /** Jobs that must only start once the changes are saved. */
   after: (() => Promise<void>)[];
+  /** Promise mutex so concurrent save/refresh calls on the same request never race. */
+  lock: Promise<void>;
 }
 
 const globals = globalThis as { __requestData?: AsyncLocalStorage<RequestData> };
@@ -34,6 +36,15 @@ const uncached: typeof fetch = (url, init) =>
   fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(20_000) });
 export const blobs = () => getStore({ name: "bullpen", consistency: "strong", fetch: uncached });
 
+function serialized<T>(ctx: RequestData, work: () => Promise<T>): Promise<T> {
+  const next = ctx.lock.then(work, work);
+  ctx.lock = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 async function read(userId: string) {
   const entry = await blobs().getWithMetadata(keyOf(userId), { type: "json" });
   return entry ? { data: upgrade(entry.data as State), etag: entry.etag } : null;
@@ -42,10 +53,12 @@ async function read(userId: string) {
 async function load(userId: string, origin: string): Promise<RequestData> {
   const found = await read(userId);
   const data = found?.data ?? emptyState();
-  return { userId, data, base: JSON.stringify(data), etag: found?.etag, dirty: false, origin, after: [] };
+  return { userId, data, base: JSON.stringify(data), etag: found?.etag, dirty: false, origin, after: [], lock: Promise.resolve() };
 }
 
-async function save(ctx: RequestData): Promise<void> {
+async function saveInternal(ctx: RequestData): Promise<void> {
+  if (!ctx.dirty) return;
+  ctx.data.tasks = pruneTasks(ctx.data.tasks);
   for (let attempt = 0; ctx.dirty && attempt < 6; attempt++) {
     const sent = JSON.stringify(ctx.data);
     const result = await blobs().set(keyOf(ctx.userId), sent, ctx.etag ? { onlyIfMatch: ctx.etag } : { onlyIfNew: true });
@@ -61,7 +74,7 @@ async function save(ctx: RequestData): Promise<void> {
       ctx.etag = undefined;
       continue;
     }
-    ctx.data = merge(JSON.parse(ctx.base), ctx.data, latest.data) as State;
+    ctx.data = upgrade(merge(JSON.parse(ctx.base), ctx.data, latest.data) as State);
     ctx.base = JSON.stringify(latest.data);
     ctx.etag = latest.etag;
   }
@@ -72,20 +85,24 @@ async function save(ctx: RequestData): Promise<void> {
 export async function commit(): Promise<void> {
   const ctx = requestData.getStore();
   if (!ctx) return;
-  await save(ctx);
-  for (const job of ctx.after.splice(0)) await job();
-  await save(ctx);
+  await serialized(ctx, () => saveInternal(ctx));
+  const jobs = ctx.after.splice(0);
+  for (const job of jobs) await job();
+  if (ctx.dirty) await serialized(ctx, () => saveInternal(ctx));
 }
 
 /** Pick up changes made elsewhere while waiting on something slow. */
 export async function refresh(): Promise<void> {
   const ctx = requestData.getStore();
-  if (!ctx || ctx.dirty) return;
-  const latest = await read(ctx.userId);
-  if (!latest) return;
-  ctx.data = latest.data;
-  ctx.base = JSON.stringify(latest.data);
-  ctx.etag = latest.etag;
+  if (!ctx) return;
+  await serialized(ctx, async () => {
+    if (ctx.dirty) return;
+    const latest = await read(ctx.userId);
+    if (!latest) return;
+    ctx.data = latest.data;
+    ctx.base = JSON.stringify(latest.data);
+    ctx.etag = latest.etag;
+  });
 }
 
 export async function runWithData<T>(userId: string, origin: string, work: () => Promise<T>): Promise<T> {

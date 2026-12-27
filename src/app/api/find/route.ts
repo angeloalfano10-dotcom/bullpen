@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { slowly, withUser } from "@/lib/api";
+import { refundSpend, slowly, withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
+import { commit } from "@/lib/data";
 import { findProspects } from "@/lib/find";
 import { requireKey } from "@/lib/llm";
 
-const body = z.object({ who: z.string().trim().min(3).max(200), where: z.string().trim().max(120).default("") });
+const body = z.object({
+  who: z.string().trim().min(3).max(200),
+  where: z.string().trim().max(120).default(""),
+});
 
 /** Searches for new customers. They are only saved when the owner picks them. */
 export const POST = withUser(async (req) => {
@@ -13,5 +17,13 @@ export const POST = withUser(async (req) => {
   if (!parsed.success) return NextResponse.json({ error: "Say who you'd like to work for." }, { status: 400 });
   requireKey();
   await spend();
-  return slowly(async () => ({ found: await findProspects(parsed.data.who, parsed.data.where) }));
+  await commit();
+  return await slowly(async () => {
+    try {
+      return { found: await findProspects(parsed.data.who, parsed.data.where) };
+    } catch (err) {
+      await refundSpend();
+      throw err;
+    }
+  });
 });

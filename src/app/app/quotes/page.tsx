@@ -32,7 +32,7 @@ export default function Quotes() {
             {state.quotes.map((q, i) => (
               <motion.li key={q.id} {...enter(Math.min(i, 10))} className="border-b border-line">
                 <Link href={`/app/quotes/${q.id}`} className="grid grid-cols-[1fr_auto] items-center gap-6 py-4 transition-[padding] duration-300 hover:pl-2">
-                  <span className="min-w-0"><span className="block truncate text-lg">{q.title || "Untitled quote"}</span><span className="block truncate text-sm text-muted">{state.customers.find((c) => c.id === q.customerId)?.name}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-lg">{q.title || "Untitled quote"}</span><span className="block truncate text-sm text-muted">{state.customers.find((c) => c.id === q.customerId)?.name ?? (q.status === "draft" ? "Starter draft — pick a customer" : "")}</span></span>
                   <span className="text-right"><span className="block tabular-nums">{money(total(q), q.currency)}</span><span className={`block text-sm ${q.status === "accepted" ? "text-accent" : "text-muted"}`}>{says(q)}</span></span>
                 </Link>
               </motion.li>

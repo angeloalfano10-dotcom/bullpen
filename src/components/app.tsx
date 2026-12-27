@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, MotionConfig } from "motion/react";
-import { CircleUser, Compass, FileText, Files, Globe, MessagesSquare, Sun, Users } from "lucide-react";
+import { CircleUser, Compass, FileText, Files, Globe, Image as ImageIcon, MessagesSquare, Sun, Users } from "lucide-react";
 import type { View as State } from "@/lib/view";
 import { Backdrop } from "./backdrop";
 import { enter, spring } from "./fx";
@@ -46,6 +46,7 @@ const NAV = [
   { href: "/app/website", label: "Page", icon: Globe, badge: (s: State) => (s.page?.published ? "Live" : "Off") },
 ];
 const MORE = [
+  { href: "/app/flyer", label: "Share graphic", icon: ImageIcon },
   { href: "/app/team", label: "Ask the team", icon: MessagesSquare },
   { href: "/app/work", label: "Files", icon: Files },
   { href: "/app/account", label: "Account", icon: CircleUser },
@@ -91,13 +92,15 @@ function Frame({ children }: { children: React.ReactNode }) {
   const act = React.useCallback(async (action: Record<string, unknown>) => {
     setError("");
     try {
-      setState(await request<State>("/api/action", action));
+      const next = await request<State>("/api/action", action);
+      if (next && Array.isArray(next.fixes)) setState(next);
+      else await reload();
       return true;
     } catch (err) {
       setError((err as Error).message);
       return false;
     }
-  }, []);
+  }, [reload]);
 
   if (!state) {
     return (
@@ -115,9 +118,14 @@ function Frame({ children }: { children: React.ReactNode }) {
   }
 
   const value = { state, setState, reload, act, redo };
-  if ((!state.fixes.length || again) && path !== "/app/account") return <Context.Provider value={value}><Setup /></Context.Provider>;
+  if ((!state.fixes.length || again) && path !== "/app/account") {
+    return <Context.Provider value={value}><Setup /></Context.Provider>;
+  }
 
   const at = (href: string) => (href === "/app" ? path === href : path.startsWith(href));
+  const quota = state.quota ?? { used: state.account.used, limit: state.account.limit, pro: state.account.pro };
+  const remaining = Math.max(0, quota.limit - quota.used);
+  const lowQuota = quota.used >= quota.limit - 3;
 
   return (
     <Context.Provider value={value}>
@@ -138,15 +146,32 @@ function Frame({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           <nav className="mt-auto space-y-0.5 border-t border-line pt-4" aria-label="More">
-            {MORE.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={at(href) ? "page" : undefined} className={`flex items-center gap-3 rounded px-3 py-2 text-sm ${at(href) ? "text-ink" : "text-muted hover:text-ink"}`}><Icon className="h-4 w-4" /> {label}</Link>)}
+            {MORE.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} aria-current={at(href) ? "page" : undefined} className={`flex items-center gap-3 rounded px-3 py-2 text-sm ${at(href) ? "text-ink" : "text-muted hover:text-ink"}`}>
+                <Icon className="h-4 w-4" /> {label}
+              </Link>
+            ))}
           </nav>
+          {lowQuota && (
+            <Link href="/app/account" className="mt-3 block rounded border border-line bg-night/60 px-3 py-2 text-xs transition-colors hover:border-strong">
+              <span className="font-medium text-accent">{remaining === 0 ? "0 AI actions left" : `${remaining} AI ${remaining === 1 ? "action" : "actions"} left`}</span>
+              <span className="mt-0.5 block text-muted">{quota.pro ? "View quota" : "Upgrade to Pro"}</span>
+            </Link>
+          )}
           <ThemeToggle className="mt-3 self-start" />
         </aside>
 
         <div className="min-w-0 flex-1 pb-28 md:pb-0">
           <div className="flex items-center justify-between px-4 pt-3 md:hidden">
             <p className="font-display text-2xl">Bullpen</p>
-            <div className="flex items-center gap-1">{MORE.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-label={label} className={`p-2.5 ${at(href) ? "text-ink" : "text-muted"}`}><Icon className="h-5 w-5" /></Link>)}<ThemeToggle /></div>
+            <div className="flex items-center gap-1">
+              {MORE.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={href} aria-label={label} className={`p-2.5 ${at(href) ? "text-ink" : lowQuota && href === "/app/account" ? "text-accent" : "text-muted"}`}>
+                  <Icon className="h-5 w-5" />
+                </Link>
+              ))}
+              <ThemeToggle />
+            </div>
           </div>
           <main className="mx-auto max-w-4xl px-4 py-6 md:px-10 md:py-12">
             {error && <p className="bad mb-4" role="alert">{error}</p>}

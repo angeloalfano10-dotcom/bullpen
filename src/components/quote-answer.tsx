@@ -40,8 +40,11 @@ export function QuoteAnswer({ quote, from, contact }: { quote: Omit<Quote, "cust
   if (quote.status !== "sent")
     return (
       <div className="mt-10 border-t border-strong pt-8">
-        <p className="font-display text-3xl">{quote.status === "accepted" ? "You accepted this quote" : "You turned this quote down"}</p>
-        <p className="mt-2 text-label">{quote.signedBy}, {niceDay(quote.answeredAt!)}. {quote.status === "accepted" ? `${from} can see this and will be in touch.` : ""}</p>
+        <div className="flex flex-wrap items-baseline justify-between gap-4">
+          <p className="font-display text-3xl">{quote.status === "accepted" ? "You accepted this quote" : "You turned this quote down"}</p>
+          <button type="button" className="cursor-pointer text-sm text-label underline underline-offset-4 print:hidden" onClick={() => window.print()}>Print or save as PDF</button>
+        </div>
+        <p className="mt-2 text-label">{quote.signedBy}, {niceDay(quote.answeredAt!)}. {quote.status === "accepted" ? `${from} can see this and will be in touch.` : ""}{contact ? ` Questions? ${contact}` : ""}</p>
       </div>
     );
 

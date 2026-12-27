@@ -6,6 +6,7 @@ import { motion, MotionConfig } from "motion/react";
 import { Backdrop } from "./backdrop";
 import { enter } from "./fx";
 import { ThemeToggle } from "./theme";
+import { SAVED_IDEA, SAVED_MODE, SAVED_SITE } from "@/lib/goals";
 
 type Mode = "login" | "signup" | "forgot" | "new";
 const TITLES: Record<Mode, string> = { login: "Welcome back", signup: "Create your account", forgot: "Reset your password", new: "Choose a new password" };
@@ -14,7 +15,8 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
   const [mode, setMode] = React.useState<Mode>(start);
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [google, setGoogle] = React.useState(true);
+  const [google, setGoogle] = React.useState<boolean | null>(null);
+  const [contextHint, setContextHint] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -23,13 +25,37 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
     const query = new URLSearchParams(window.location.search);
     if (query.has("new")) setMode("new");
     if (query.has("expired")) setError("That link has expired. Ask for a new one.");
+    const intent = query.get("mode");
+    if (intent === "start" || intent === "scale") {
+      try {
+        localStorage.setItem(SAVED_MODE, intent);
+      } catch {}
+    }
+    try {
+      const savedIdea = localStorage.getItem(SAVED_IDEA);
+      const savedSite = localStorage.getItem(SAVED_SITE);
+      if (savedIdea) {
+        const parsed = JSON.parse(savedIdea) as { name?: string };
+        if (parsed?.name) setContextHint(`“${parsed.name}” is saved — create your account to build the launch plan.`);
+      } else if (savedSite) {
+        setContextHint(`Your check for ${savedSite.replace(/^https?:\/\//i, "").replace(/\/.*$/, "")} is saved — sign in to unlock your growth plan.`);
+      } else if (intent === "start") {
+        setContextHint("Create your free account to pick your business idea and launch.");
+      }
+    } catch {}
     void import("@netlify/identity")
       .then(async ({ getSettings, getUser }) => {
         if (!query.has("new") && (await getUser())) return window.location.replace("/app");
         setGoogle(Boolean((await getSettings()).providers.google));
       })
-      .catch(() => {});
+      .catch(() => setGoogle(false));
   }, []);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setError("");
+    setNote("");
+  };
 
   const run = async (work: (id: typeof import("@netlify/identity")) => Promise<void>) => {
     setBusy(true);
@@ -78,7 +104,8 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
         </header>
         <motion.div {...enter()} className="card m-auto w-full max-w-sm p-7">
           <h1 className="text-3xl">{TITLES[mode]}</h1>
-          {google && (mode === "login" || mode === "signup") && (
+          {contextHint && (mode === "signup" || mode === "login") && <p className="mt-2 text-sm text-label">{contextHint}</p>}
+          {google === true && (mode === "login" || mode === "signup") && (
             <>
               <button className="btn btn-quiet mt-6 w-full" disabled={busy} onClick={() => run(async (id) => id.oauthLogin("google"))}>
                 <span className="font-semibold">G</span> Continue with Google
@@ -99,9 +126,9 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
             <button className="btn w-full" disabled={busy}>{{ login: "Log in", signup: "Create account", forgot: "Send reset link", new: "Save password" }[mode]}</button>
           </form>
           <div className="mt-5 space-y-2 text-center text-sm text-muted">
-            {mode === "login" && (<><p><button className={link} onClick={() => setMode("forgot")}>Forgot your password?</button></p><p>New here? <Link className={link} href="/signup">Create an account</Link></p></>)}
+            {mode === "login" && (<><p><button type="button" className={link} onClick={() => switchMode("forgot")}>Forgot your password?</button></p><p>New here? <Link className={link} href="/signup">Create an account</Link></p></>)}
             {mode === "signup" && (<><p>Already have an account? <Link className={link} href="/login">Log in</Link></p><p className="text-xs">By continuing you agree to the <Link className={link} href="/terms">terms</Link> and <Link className={link} href="/privacy">privacy policy</Link>.</p></>)}
-            {mode === "forgot" && <p><button className={link} onClick={() => setMode("login")}>Back to log in</button></p>}
+            {mode === "forgot" && <p><button type="button" className={link} onClick={() => switchMode("login")}>Back to log in</button></p>}
           </div>
         </motion.div>
       </main>

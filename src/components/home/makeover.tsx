@@ -61,7 +61,7 @@ export function Makeover() {
         </BrowserFrame>
       </TiltIn>
       <figcaption className="mt-5 flex flex-wrap justify-between gap-x-8 gap-y-1 text-sm text-label">
-        <span>Same shop, same facts. Drag the handle to compare.</span>
+        <span>Whether you&rsquo;re launching a first offer page or sharpening an existing one. Drag the handle to compare.</span>
         <span>Northside Cycles is an example we made up.</span>
       </figcaption>
     </figure>

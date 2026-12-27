@@ -8,7 +8,11 @@ import { TaskCard } from "@/components/task-card";
 export default function Work() {
   const { state, act } = useApp();
   const [target, setTarget] = React.useState("");
-  React.useEffect(() => setTarget(window.location.hash.slice(1)), []);
+  React.useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    setTarget(hash);
+    if (hash) setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+  }, []);
 
   return (
     <>

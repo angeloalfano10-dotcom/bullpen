@@ -6,9 +6,10 @@ import type { Page } from "@/lib/state";
 
 const post = (body: unknown) => fetch("/api/public", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => null);
 
-export function PageView({ page, business, slug }: { page: Page; business: string; slug?: string }) {
+export function PageView({ page, business, slug, showBadge = false }: { page: Page; business: string; slug?: string; showBadge?: boolean }) {
   const [form, setForm] = React.useState({ name: "", email: "", phone: "", message: "", company: "" });
   const [status, setStatus] = React.useState<"idle" | "busy" | "done">("idle");
+  const [previewNote, setPreviewNote] = React.useState(false);
   const [error, setError] = React.useState("");
   const contact = page.contact.trim();
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [key]: e.target.value });
@@ -22,7 +23,10 @@ export function PageView({ page, business, slug }: { page: Page; business: strin
 
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!slug) return;
+    if (!slug) {
+      setPreviewNote(true);
+      return;
+    }
     setStatus("busy");
     setError("");
     const res = await post({ type: "enquiry", slug, ...form });
@@ -44,7 +48,16 @@ export function PageView({ page, business, slug }: { page: Page; business: strin
           </div>
           <div className="card self-start p-6">
             {status === "done" ? (
-              <p className="font-display text-3xl">Thanks, {form.name.split(" ")[0]}. Your message is with {business}.</p>
+              <div>
+                <p className="font-display text-3xl">Thanks, {form.name.split(" ")[0]}. Your message is with {business}.</p>
+                <button
+                  type="button"
+                  className="mt-4 cursor-pointer text-sm text-label underline underline-offset-4 hover:text-ink"
+                  onClick={() => { setForm({ name: "", email: "", phone: "", message: "", company: "" }); setStatus("idle"); }}
+                >
+                  Send another message
+                </button>
+              </div>
             ) : (
               <form onSubmit={send} className="space-y-3">
                 <input required={Boolean(slug)} maxLength={120} autoComplete="name" aria-label="Your name" placeholder="Your name" className="field" value={form.name} onChange={set("name")} />
@@ -52,13 +65,19 @@ export function PageView({ page, business, slug }: { page: Page; business: strin
                 <input type="tel" maxLength={40} autoComplete="tel" aria-label="Phone (optional)" placeholder="Phone (optional)" className="field" value={form.phone} onChange={set("phone")} />
                 <textarea rows={3} maxLength={2000} aria-label="What do you need?" placeholder="What do you need?" className="field" value={form.message} onChange={set("message")} />
                 <input tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={form.company} onChange={set("company")} />
-                <button className="btn w-full !py-3.5" disabled={status === "busy"}>{page.button || "Get in touch"}</button>
+                <button className="btn w-full !py-3.5" disabled={status === "busy"}>{status === "busy" ? "Sending…" : page.button || "Get in touch"}</button>
               </form>
             )}
+            {previewNote && !slug && <p className="mt-3 text-sm text-accent" role="status">Preview only — publish your page to receive live enquiries.</p>}
             {error && <p className="bad mt-3" role="alert">{error}</p>}
             {contact && <p className="mt-4 text-sm text-muted">Or write to {contact}</p>}
           </div>
         </div>
+        {showBadge && slug && (
+          <p className="mt-16 border-t border-line pt-6 text-xs text-muted">
+            Built with <a href="/" className="underline underline-offset-4 hover:text-ink">Bullpen</a>
+          </p>
+        )}
       </div>
     </div>
   );

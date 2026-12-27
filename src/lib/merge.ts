@@ -10,8 +10,20 @@ const hasIds = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.ever
 export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): unknown {
   if (same(mine, base)) return theirs;
   if (same(theirs, base)) return mine;
+
+  // Never delta-merge usage.count across a month rollover (would produce negative counts).
+  if (key === "usage" && isObject(mine) && isObject(theirs) && typeof mine.month === "string" && typeof theirs.month === "string") {
+    if (mine.month !== theirs.month) return mine.month > theirs.month ? mine : theirs;
+    const mCount = typeof mine.count === "number" ? mine.count : 0;
+    const tCount = typeof theirs.count === "number" ? theirs.count : 0;
+    const bMonth = isObject(base) && typeof base.month === "string" ? base.month : "";
+    const bCount = isObject(base) && typeof base.count === "number" ? base.count : 0;
+    const count = bMonth === mine.month ? Math.max(0, tCount + (mCount - bCount)) : mCount + tCount;
+    return { month: mine.month, count };
+  }
+
   if (typeof base === "number" && typeof mine === "number" && typeof theirs === "number" && COUNTERS.has(key)) {
-    return theirs + (mine - base);
+    return Math.max(0, theirs + (mine - base));
   }
   if (hasIds(mine) && hasIds(theirs)) {
     const before = new Map((hasIds(base) ? base : []).map((x) => [x.id, x]));
