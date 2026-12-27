@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -38,7 +39,7 @@ function maskEnvValue(raw: string): string {
   return `${raw.slice(0, 3)}••••${raw.slice(-3)}`;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyIdParam = req.nextUrl.searchParams.get("companyId");
     const companyId = getActiveCompanyId(companyIdParam);
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = postInfraSchema.safeParse(body);
@@ -119,7 +120,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = patchInfraSchema.safeParse(body);
@@ -183,3 +184,7 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);
+export const PATCH = withData(handlePATCH);

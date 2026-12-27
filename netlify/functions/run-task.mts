@@ -1,0 +1,13 @@
+// Writes an approved deliverable. Background functions may run for up to 15 minutes.
+import { runTask } from "../../src/lib/ai";
+import { runWithData } from "../../src/lib/data";
+import { runKey } from "../../src/lib/run-key";
+
+export default async (req: Request) => {
+  // Only the app itself may start work, since each run costs money.
+  if (req.headers.get("x-run-key") !== (await runKey())) return;
+  const { taskId } = (await req.json().catch(() => ({}))) as { taskId?: string };
+  if (taskId) await runWithData(new URL(req.url).origin, () => runTask(taskId));
+};
+
+export const config = { background: true };

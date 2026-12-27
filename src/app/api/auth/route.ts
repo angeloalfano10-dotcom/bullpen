@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -24,7 +25,7 @@ function buildInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-export async function GET() {
+async function handleGET() {
   try {
     const session = getSession();
     return NextResponse.json({ data: session });
@@ -36,7 +37,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = authSchema.safeParse(body);
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+async function handleDELETE() {
   try {
     clearSession();
     return NextResponse.json({ data: null, message: "Signed out." });
@@ -149,3 +150,7 @@ export async function DELETE() {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);
+export const DELETE = withData(handleDELETE);

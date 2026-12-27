@@ -1,0 +1,33 @@
+// Three-way merge: keep what "mine" changed since "base", on top of "theirs".
+
+/** Running totals: two changes at once must both count. */
+const COUNTERS = new Set(["creditBalance", "creditsUsedThisMonth", "tasksCompleted", "creditsConsumed"]);
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const hasIds = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.id === "string");
+
+export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): unknown {
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base)) return mine;
+  if (typeof base === "number" && typeof mine === "number" && typeof theirs === "number" && COUNTERS.has(key)) {
+    return theirs + (mine - base);
+  }
+  if (hasIds(mine) && hasIds(theirs)) {
+    const before = new Map((hasIds(base) ? base : []).map((x) => [x.id, x]));
+    const ours = new Map(mine.map((x) => [x.id, x]));
+    const other = new Set(theirs.map((x) => x.id));
+    const added = mine.filter((x) => !before.has(x.id) && !other.has(x.id));
+    const kept = theirs
+      .filter((x) => ours.has(x.id) || !before.has(x.id))
+      .map((x) => (ours.has(x.id) ? (merge(before.get(x.id), ours.get(x.id), x) as { id: string }) : x));
+    // Lists are newest-first or oldest-first; put new entries at whichever end they were added.
+    return added.length && mine[0] === added[0] ? [...added, ...kept] : [...kept, ...added];
+  }
+  if (isObject(mine) && isObject(theirs)) {
+    const before = isObject(base) ? base : {};
+    const keys = new Set([...Object.keys(mine), ...Object.keys(theirs)]);
+    return Object.fromEntries([...keys].map((k) => [k, merge(before[k], mine[k], theirs[k], k)]));
+  }
+  return mine;
+}

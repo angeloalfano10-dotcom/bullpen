@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveCompanyId, getSettings, updateSettings } from "@/lib/store";
@@ -42,7 +43,7 @@ const patchSettingsSchema = z.object({
     .optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyIdParam = req.nextUrl.searchParams.get("companyId");
     const companyId = getActiveCompanyId(companyIdParam);
@@ -60,7 +61,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = patchSettingsSchema.safeParse(body);
@@ -94,3 +95,6 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const PATCH = withData(handlePATCH);

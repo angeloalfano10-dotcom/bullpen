@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -50,7 +51,7 @@ const patchCompanySchema = z.object({
   pivotStatus: z.enum(["suggested", "accepted", "dismissed"]).optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
     const includeDetails = req.nextUrl.searchParams.get("include") === "details";
@@ -87,7 +88,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = createCompanySchema.safeParse(body);
@@ -159,7 +160,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = patchCompanySchema.safeParse(body);
@@ -188,7 +189,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
@@ -206,3 +207,8 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);
+export const PATCH = withData(handlePATCH);
+export const DELETE = withData(handleDELETE);

@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { provisionCompanyPlan } from "@/lib/engine";
@@ -32,7 +33,7 @@ const onboardingSchema = z.object({
   approvedActions: z.array(approvedActionSchema).optional(),
 });
 
-export async function GET() {
+async function handleGET() {
   try {
     const companies = listCompanies();
     return NextResponse.json({
@@ -49,7 +50,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = onboardingSchema.safeParse(body);
@@ -126,3 +127,6 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);

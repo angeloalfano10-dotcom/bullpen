@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { toggleWorkspaceKillSwitch } from "@/lib/engine";
@@ -8,7 +9,7 @@ const killSwitchSchema = z.object({
   paused: z.boolean().optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyId = getActiveCompanyId(req.nextUrl.searchParams.get("companyId"));
     const company = getCompany(companyId);
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = killSwitchSchema.safeParse(body);
@@ -60,3 +61,6 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);

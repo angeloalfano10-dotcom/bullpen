@@ -27,6 +27,7 @@ import type {
   Task,
   UserSession,
 } from "@/types/polsia";
+import { hosted, requestData } from "./data";
 import { createSeedStore } from "./seed";
 import { generateId } from "./utils";
 
@@ -78,6 +79,9 @@ function writeStoreToDisk(store: PolsiaStore): void {
 }
 
 export function getStore(): PolsiaStore {
+  const request = requestData.getStore();
+  if (request) return request.data;
+  if (hosted()) throw new Error("Saved data was used outside withData().");
   if (globalForPolsia.__polsiaStore && isCurrentSchema(globalForPolsia.__polsiaStore)) {
     return globalForPolsia.__polsiaStore;
   }
@@ -92,6 +96,12 @@ export function getStore(): PolsiaStore {
 
 export function saveStore(store: PolsiaStore): PolsiaStore {
   store.updatedAt = new Date().toISOString();
+  const request = requestData.getStore();
+  if (request) {
+    request.data = store;
+    request.dirty = true;
+    return store;
+  }
   globalForPolsia.__polsiaStore = store;
   writeStoreToDisk(store);
   return store;

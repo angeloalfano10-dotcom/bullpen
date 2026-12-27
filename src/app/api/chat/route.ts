@@ -1,3 +1,4 @@
+import { commit, withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { chatTurn } from "@/lib/ai";
@@ -25,7 +26,7 @@ const patchChatSchema = z.object({
   action: z.enum(["mark_read"]).optional().default("mark_read"),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyIdParam = req.nextUrl.searchParams.get("companyId");
     const channelParam = req.nextUrl.searchParams.get("channel") ?? undefined;
@@ -59,7 +60,7 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Failed to send chat message";
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = sendChatSchema.safeParse(body);
   if (!parsed.success) {
@@ -98,6 +99,7 @@ export async function POST(req: NextRequest) {
         };
         try {
           await chatTurn({ companyId, content, channel, agentId, onDelta: (delta) => send({ delta }) });
+          await commit(); // the reply arrived after the request wrapper had already saved
           send({ done: true });
         } catch (err) {
           send({ error: errorMessage(err) });
@@ -113,7 +115,7 @@ export async function POST(req: NextRequest) {
   );
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = patchChatSchema.safeParse(body);
@@ -134,3 +136,7 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);
+export const PATCH = withData(handlePATCH);

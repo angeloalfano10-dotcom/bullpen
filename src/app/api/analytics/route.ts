@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getActiveCompanyId,
@@ -14,7 +15,7 @@ import {
   listTasks,
 } from "@/lib/store";
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyIdParam = req.nextUrl.searchParams.get("companyId");
     const companyId = getActiveCompanyId(companyIdParam);
@@ -77,3 +78,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);

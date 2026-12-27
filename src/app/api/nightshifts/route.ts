@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { runNightshiftNow } from "@/lib/engine";
@@ -44,7 +45,7 @@ const patchNightshiftSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (id) {
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = createOrRunSchema.safeParse(body);
@@ -131,7 +132,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function handlePATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = patchNightshiftSchema.safeParse(body);
@@ -156,7 +157,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function handleDELETE(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
@@ -174,3 +175,8 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);
+export const PATCH = withData(handlePATCH);
+export const DELETE = withData(handleDELETE);

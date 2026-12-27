@@ -1,3 +1,4 @@
+import { withData } from "@/lib/data";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { purchaseCreditPack, switchSubscriptionTier } from "@/lib/engine";
@@ -17,7 +18,7 @@ const billingActionSchema = z.object({
   tier: z.enum(["starter", "growth", "scale"]).optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyIdParam = req.nextUrl.searchParams.get("companyId");
     const companyId = getActiveCompanyId(companyIdParam);
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     const parsed = billingActionSchema.safeParse(body);
@@ -95,3 +96,6 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withData(handleGET);
+export const POST = withData(handlePOST);

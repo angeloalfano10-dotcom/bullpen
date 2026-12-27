@@ -1,5 +1,7 @@
 // What the AI employees actually do: chat, and carry out approved work.
+import { commit, hosted, refresh, requestData } from "./data";
 import { complete, LlmError, requireKey, type LlmMessage, type LlmTool } from "./llm";
+import { runKey } from "./run-key";
 import {
   addChatMessage,
   appendCreditLedger,
@@ -112,6 +114,7 @@ export async function chatTurn(input: {
     web: agent.role === "research",
     onDelta: input.onDelta,
   });
+  await refresh();
 
   let approvalCard: ApprovalCard | undefined;
   const call = reply.toolCalls.find((c) => c.name === "propose_task");
@@ -214,7 +217,7 @@ export function creditsUsedToday(agentId: ID, companyId: ID): number {
 /** Why this agent can't start a task right now, or null if it can. */
 export function blockedReason(companyId: ID, agentId: ID, cost: number): string | null {
   if (!process.env.OPENROUTER_API_KEY?.trim()) {
-    return "No OpenRouter key yet. Add OPENROUTER_API_KEY to .env.local.";
+    return "No OpenRouter key yet. Add OPENROUTER_API_KEY in .env.local, or in your host's environment variables.";
   }
   const company = getCompany(companyId);
   if (!company) return "Business not found.";
@@ -249,11 +252,11 @@ function failRun(taskId: ID, message: string): void {
   updateAgent(task.agentId, { status: "active", currentActivity: `Failed: ${task.title}` });
 }
 
-async function execute(taskId: ID): Promise<void> {
+export async function runTask(taskId: ID): Promise<void> {
   const task = getTask(taskId);
   const agent = task && getAgent(task.agentId);
   const company = task && getCompany(task.companyId);
-  if (!task || !agent || !company) return;
+  if (!task || !agent || !company || task.status !== "running") return;
   inFlight.add(taskId);
   try {
     const reply = await complete({
@@ -271,6 +274,7 @@ async function execute(taskId: ID): Promise<void> {
     if (!text) throw new LlmError("The model returned nothing.");
     if (reply.truncated) text += "\n\n_(Cut off at the length limit. Ask in chat for the rest.)_";
 
+    await refresh();
     const current = getTask(taskId);
     // Cancelled (Pause All) while we were waiting: discard the output.
     if (!current || current.status !== "running") return;
@@ -290,10 +294,31 @@ async function execute(taskId: ID): Promise<void> {
       lastActiveAt: new Date().toISOString(),
     });
   } catch (err) {
+    await refresh();
     failRun(taskId, err instanceof Error ? err.message : "The run failed.");
   } finally {
     inFlight.delete(taskId);
   }
+}
+
+/** Locally the run just continues in this process; on Netlify it goes to a background function. */
+function runInBackground(taskId: ID): void {
+  const request = requestData.getStore();
+  if (!hosted() || !request) {
+    void runTask(taskId);
+    return;
+  }
+  request.after.push(async () => {
+    const res = await fetch(`${process.env.URL || request.origin}/.netlify/functions/run-task`, {
+      method: "POST",
+      headers: { "x-run-key": await runKey() },
+      body: JSON.stringify({ taskId }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      await commit();
+      failRun(taskId, "Could not start the run. Retry it.");
+    }
+  });
 }
 
 /** Creates a running task, reserves credits and starts the model in the background. */
@@ -317,7 +342,7 @@ export function startTask(
   });
   moveCredits(task, -task.creditCost, "reserve", `Reserved: ${task.title}`);
   updateAgent(task.agentId, { status: "working", currentActivity: `Working on: ${task.title}` });
-  void execute(task.id);
+  runInBackground(task.id);
   return task;
 }
 
@@ -339,15 +364,18 @@ export function rerunTask(taskId: ID): Task | null {
   if (!task) return null;
   moveCredits(task, -task.creditCost, "reserve", `Retry: ${task.title}`);
   updateAgent(task.agentId, { status: "working", currentActivity: `Working on: ${task.title}` });
-  void execute(task.id);
+  runInBackground(task.id);
   return task;
 }
 
-/** A server restart kills background runs; fail and refund any that were left hanging. */
+/** Fail and refund runs that were cut off (server restart, or past Netlify's 15 minute limit). */
 export function recoverStaleRuns(companyId?: ID): void {
   for (const task of listTasks(companyId)) {
-    if (task.aiRun && task.status === "running" && !inFlight.has(task.id)) {
-      failRun(task.id, "Interrupted by a server restart. Retry it.");
+    const lost = hosted()
+      ? Date.now() - Date.parse(task.logs.at(-1)?.timestamp ?? task.createdAt) > 16 * 60_000
+      : !inFlight.has(task.id);
+    if (task.aiRun && task.status === "running" && lost) {
+      failRun(task.id, "The run was interrupted. Retry it.");
     }
   }
 }
