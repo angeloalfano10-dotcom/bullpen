@@ -93,6 +93,8 @@ async function request(options: CompleteOptions): Promise<LlmResult> {
       max_tokens: options.maxTokens ?? 4000,
       // This model thinks hard by default, which is slow and eats the answer's token budget.
       reasoning: { effort: options.effort ?? "low" },
+      // When someone is watching the reply, use whichever provider starts soonest.
+      ...(options.effort === "none" ? { provider: { sort: "latency" } } : {}),
       ...(options.schema
         ? { response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: options.schema } } }
         : {}),

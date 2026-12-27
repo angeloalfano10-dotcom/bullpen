@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
   try {
     const { instruction, business, section } = parsed.data;
     const reply = await complete({
+      effort: "none",
       schema: { type: "object", properties: fields, required: Object.keys(fields), additionalProperties: false },
       messages: [
         {

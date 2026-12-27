@@ -111,7 +111,10 @@ export async function chatTurn(input: {
       { role: "user", content },
     ],
     tools: [PROPOSE_TASK],
-    web: agent.role === "research",
+    // Searching the web adds many seconds, so only do it when the message asks for it.
+    web: agent.role === "research" && /\b(search|research|find|look up|latest|current|competitors?|prices?|near|local)\b/i.test(content),
+    effort: "none",
+    maxTokens: 2000,
     onDelta: input.onDelta,
   });
   await refresh();
