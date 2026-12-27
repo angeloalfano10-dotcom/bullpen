@@ -1,384 +1,156 @@
-// What the AI employees actually do: chat, and carry out approved work.
+// What the team actually does: chat, and write finished drafts.
 import { commit, hosted, refresh, requestData } from "./data";
-import { complete, LlmError, requireKey, type LlmMessage, type LlmTool } from "./llm";
+import { complete, LlmError, requireKey, type LlmTool } from "./llm";
 import { runKey } from "./run-key";
-import {
-  addChatMessage,
-  appendCreditLedger,
-  createApproval,
-  createTask,
-  getAgent,
-  getCompany,
-  getTask,
-  listAgents,
-  listChatMessages,
-  listTasks,
-  updateAgent,
-  updateCompany,
-  updateTask,
-} from "./store";
-import { generateId } from "./utils";
-import type { Agent, ApprovalCard, ChannelType, ChatMessage, Company, ID, Task } from "@/types/polsia";
+import type { AgentId, Message, State, Task } from "./state";
+import { getState, newId, save } from "./store";
+import { agent as find } from "./team";
 
-const globalForRuns = globalThis as unknown as { __polsiaRuns?: Set<string> };
-const inFlight = (globalForRuns.__polsiaRuns ??= new Set<string>());
+const globals = globalThis as { __runs?: Set<string> };
+const inFlight = (globals.__runs ??= new Set<string>());
+const now = () => new Date().toISOString();
 
-function systemPrompt(agent: Agent, company: Company): string {
-  const team = listAgents(company.id)
-    .map((a) => `${a.name} (${a.title})`)
-    .join(", ");
-  const recent = listTasks(company.id)
-    .filter((t) => t.aiRun && t.status === "completed" && t.result)
-    .slice(0, 4)
-    .map((t) => `### ${t.title}\n${t.result!.slice(0, 1500)}`)
+function systemPrompt(state: State, id: AgentId): string {
+  const me = find(id);
+  const b = state.business;
+  const recent = state.tasks
+    .filter((t) => t.status === "done" && t.result)
+    .slice(0, 3)
+    .map((t) => `### ${t.title}\n${t.result!.slice(0, 1200)}`)
     .join("\n\n");
-
   return [
-    `You are ${agent.name}, the ${agent.title} on a small AI team working for the founder of "${company.name}".`,
-    agent.description,
-    `Business: ${company.tagline || company.description}`,
-    `Industry: ${company.industry}. Location: ${[company.city, company.country].filter(Boolean).join(", ") || "not set"}.`,
-    `Teammates: ${team}.`,
-    agent.instructions ? `The founder's standing instructions for you: ${agent.instructions}` : "",
-    "What you can do: think, research, plan, and write finished drafts (copy, emails, outreach, page text, code, spreadsheets as tables).",
-    "What you cannot do: send email, publish or deploy a site, launch ads, charge money, or contact anyone. No such tools are connected. Never say or imply that you did any of these. Hand the founder the finished material and say what they need to do with it.",
-    "Never invent facts, numbers, names, contacts, links or test results. If you do not know, say so.",
-    "Be direct and concrete. Short replies in chat. Use light Markdown.",
-    recent ? `Recent finished work by the team, for context:\n\n${recent}` : "",
+    `You are ${me.name}, ${me.role.toLowerCase()} on a small AI team. ${me.does}`,
+    b ? `The business: "${b.name}". ${b.pitch} Offer: ${b.offer} Location: ${b.city}, ${b.country}.` : "",
+    state.page ? `Their web page is ${state.page.published ? "published" : "not published yet"}.` : "",
+    "You can think, research and write finished drafts. You cannot send messages, publish, charge money or contact anyone, so never say you did.",
+    "Never invent facts, numbers, names, contacts or links. If you do not know, say so.",
+    "Use plain words. Be brief: in chat, a few sentences or a short list.",
+    recent ? `Recent finished work:\n\n${recent}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-const PROPOSE_TASK: LlmTool = {
+const PROPOSE: LlmTool = {
   type: "function",
   function: {
     name: "propose_task",
-    description:
-      "Offer to produce a substantial deliverable (research, a draft set, a plan, page copy, code). The founder sees an Approve button, and you do the work after they tap it. Do not use it for questions or short answers.",
+    description: "Offer to write a longer deliverable (research, a set of drafts, a plan). The owner taps Start. Not for questions or short answers.",
     parameters: {
       type: "object",
       properties: {
         title: { type: "string", description: "Under 60 characters, starts with a verb." },
-        what: { type: "string", description: "One sentence: the deliverable they will receive." },
-        why: { type: "string", description: "One sentence: how it helps the business." },
-        brief: { type: "string", description: "Full instructions to yourself, including every detail from the chat." },
+        brief: { type: "string", description: "Full instructions to yourself, with every detail from the chat." },
       },
-      required: ["title", "what", "why", "brief"],
+      required: ["title", "brief"],
     },
   },
 };
 
-/** Picks the teammate a message is for: explicit id, then "@name", then the cofounder. */
-function resolveAgent(companyId: ID, content: string, agentId?: ID): Agent {
-  const agents = listAgents(companyId);
-  const mention = content.match(/^@(\w+)/)?.[1]?.toLowerCase();
-  const agent =
-    agents.find((a) => a.id === agentId) ??
-    agents.find((a) => a.name.toLowerCase() === mention) ??
-    agents.find((a) => a.role === "cofounder") ??
-    agents[0];
-  if (!agent) throw new LlmError("This business has no AI employees yet.", 404);
-  return agent;
-}
-
-export async function chatTurn(input: {
-  companyId: ID;
-  content: string;
-  channel: ChannelType;
-  agentId?: ID;
-  onDelta?: (text: string) => void;
-}): Promise<{ userMessage: ChatMessage; agentMessage: ChatMessage; approvalCard?: ApprovalCard }> {
+export async function chat(id: AgentId, content: string, onDelta: (text: string) => void): Promise<void> {
   requireKey();
-  const company = getCompany(input.companyId);
-  if (!company) throw new LlmError("Business not found.", 404);
-  const agent = resolveAgent(company.id, input.content, input.agentId);
-  const content = input.content.replace(new RegExp(`^@${agent.name}\\s+`, "i"), "").trim();
-  const sentAt = new Date().toISOString();
-
-  const history: LlmMessage[] = listChatMessages(company.id)
-    .filter((m) => m.agentId === agent.id && m.sender !== "system")
-    .slice(-20)
-    .map((m) => ({
-      role: m.sender === "user" ? ("user" as const) : ("assistant" as const),
-      content: m.content,
-    }));
+  const history = getState()
+    .messages.filter((m) => m.agent === id)
+    .slice(-12)
+    .map((m) => ({ role: m.from === "you" ? ("user" as const) : ("assistant" as const), content: m.text }));
+  const sentAt = now();
 
   const reply = await complete({
-    messages: [
-      { role: "system", content: systemPrompt(agent, company) },
-      ...history,
-      { role: "user", content },
-    ],
-    tools: [PROPOSE_TASK],
+    messages: [{ role: "system", content: systemPrompt(getState(), id) }, ...history, { role: "user", content }],
+    tools: [PROPOSE],
     // Searching the web adds many seconds, so only do it when the message asks for it.
-    web: agent.role === "research" && /\b(search|research|find|look up|latest|current|competitors?|prices?|near|local)\b/i.test(content),
+    web: id === "marcus" && /\b(search|research|find|look up|latest|competitors?|prices?|charge|near|local)\b/i.test(content),
     effort: "none",
-    maxTokens: 2000,
-    onDelta: input.onDelta,
+    maxTokens: 1500,
+    onDelta,
   });
   await refresh();
+  const state = getState();
 
-  let approvalCard: ApprovalCard | undefined;
+  let task: Task | undefined;
   const call = reply.toolCalls.find((c) => c.name === "propose_task");
   if (call) {
     try {
-      const args = JSON.parse(call.arguments) as Record<string, string>;
-      const cost = agent.creditCost ?? 2;
-      approvalCard = createApproval({
-        id: generateId("apr"),
-        companyId: company.id,
-        agentId: agent.id,
-        type: agent.role === "research" ? "research" : "task",
-        title: String(args.title).slice(0, 120),
-        what: String(args.what),
-        why: String(args.why),
-        costLabel: `${cost} ${cost === 1 ? "credit" : "credits"}`,
-        verifyGate: "You review the result. Credits are refunded if the run fails.",
-        summary: String(args.what),
-        rationale: String(args.why),
-        proposedAction: String(args.brief),
-        impactLabel: "Draft for your review",
-        estimatedCreditCost: cost,
-        riskLevel: "low",
-        status: "pending",
-        createdAt: sentAt,
-      });
+      const args = JSON.parse(call.arguments) as { title?: string; brief?: string };
+      if (args.title && args.brief) {
+        task = { id: newId(), agent: id, title: args.title.slice(0, 90), brief: args.brief, status: "proposed", createdAt: sentAt, updatedAt: sentAt };
+        state.tasks.unshift(task);
+      }
     } catch {
-      // Malformed tool arguments: keep the text reply and skip the card.
+      // Unreadable proposal: keep the text reply.
     }
   }
 
-  let text =
-    reply.text ||
-    (approvalCard ? `I can do that. Approve the card and I'll get started.` : "");
-  if (reply.truncated) text += "\n\n_(Cut off at the length limit. Ask me to continue.)_";
-  if (!text) throw new LlmError("The model returned an empty reply. Try again.");
-
-  const userMessage: ChatMessage = {
-    id: generateId("msg"),
-    companyId: company.id,
-    channel: input.channel,
-    sender: "user",
-    agentId: agent.id,
-    content,
-    read: true,
-    createdAt: sentAt,
-  };
-  const agentMessage: ChatMessage = {
-    id: generateId("msg"),
-    companyId: company.id,
-    channel: input.channel,
-    sender: "agent",
-    agentId: agent.id,
-    content: text,
-    proposalCardId: approvalCard?.id,
-    proposalCard: approvalCard,
-    read: true,
-    createdAt: new Date().toISOString(),
-  };
-  addChatMessage(userMessage);
-  addChatMessage(agentMessage);
-  updateAgent(agent.id, { lastActiveAt: agentMessage.createdAt });
-
-  return { userMessage, agentMessage, approvalCard };
+  const text = reply.text || (task ? "I can write that for you. Tap Start when you're ready." : "");
+  if (!text) throw new LlmError("No reply came back. Please try again.");
+  const message = (from: Message["from"], body: string, at: string): Message => ({ id: newId(), agent: id, from, text: body, createdAt: at });
+  state.messages.push(message("you", content, sentAt), { ...message("agent", text, now()), taskId: task?.id });
+  state.messages = state.messages.slice(-200);
+  save();
 }
 
-// ---------------------------------------------------------------------------
-// Background task runs
-// ---------------------------------------------------------------------------
-
-function moveCredits(task: Task, amount: number, type: "reserve" | "refund", reason: string): void {
-  const company = getCompany(task.companyId);
-  if (!company || amount === 0) return;
-  const balance = Math.max(0, company.creditBalance + amount);
-  updateCompany(company.id, {
-    creditBalance: balance,
-    creditsUsedThisMonth: Math.max(0, company.creditsUsedThisMonth - amount),
-  });
-  appendCreditLedger({
-    id: generateId("cled"),
-    companyId: company.id,
-    type,
-    amount,
-    balanceAfter: balance,
-    reason,
-    taskId: task.id,
-    approvalId: task.approvalId,
-    agentId: task.agentId,
-    createdAt: new Date().toISOString(),
-  });
-}
-
-export function creditsUsedToday(agentId: ID, companyId: ID): number {
-  const today = new Date().toDateString();
-  return listTasks(companyId)
-    .filter((t) => t.aiRun && t.agentId === agentId && !t.refunded && new Date(t.createdAt).toDateString() === today)
-    .reduce((sum, t) => sum + t.creditCost, 0);
-}
-
-/** Why this agent can't start a task right now, or null if it can. */
-export function blockedReason(companyId: ID, agentId: ID, cost: number): string | null {
-  if (!process.env.OPENROUTER_API_KEY?.trim()) {
-    return "No OpenRouter key yet. Add OPENROUTER_API_KEY in .env.local, or in your host's environment variables.";
-  }
-  const company = getCompany(companyId);
-  if (!company) return "Business not found.";
-  if (company.status === "paused") return "Everything is paused. Tap Resume All first.";
-  const agent = getAgent(agentId);
-  if (agent && (agent.enabled === false || agent.status === "paused")) {
-    return `${agent.name} is paused. Turn them back on first.`;
-  }
-  if (company.creditBalance < cost) return "Not enough credits.";
-  if (agent?.dailyCreditCap !== undefined && creditsUsedToday(agentId, companyId) + cost > agent.dailyCreditCap) {
-    return `That would pass ${agent.name}'s daily cap of ${agent.dailyCreditCap} credits. Raise it in Settings.`;
-  }
-  return null;
-}
-
-function log(task: Task, level: "info" | "success" | "error", message: string) {
-  return [...task.logs, { id: generateId("lg"), timestamp: new Date().toISOString(), level, message }];
-}
-
-function failRun(taskId: ID, message: string): void {
-  const task = getTask(taskId);
+/** Writes a deliverable. Called in this process locally, or by the background function on Netlify. */
+export async function runTask(taskId: string): Promise<void> {
+  const task = getState().tasks.find((t) => t.id === taskId);
   if (!task || task.status !== "running") return;
-  updateTask(taskId, {
-    status: "failed",
-    summary: message,
-    refunded: true,
-    refundAmount: task.creditCost,
-    completedAt: new Date().toISOString(),
-    logs: log(task, "error", message),
-  });
-  moveCredits(task, task.creditCost, "refund", `Refund, run failed: ${task.title}`);
-  updateAgent(task.agentId, { status: "active", currentActivity: `Failed: ${task.title}` });
-}
-
-export async function runTask(taskId: ID): Promise<void> {
-  const task = getTask(taskId);
-  const agent = task && getAgent(task.agentId);
-  const company = task && getCompany(task.companyId);
-  if (!task || !agent || !company || task.status !== "running") return;
   inFlight.add(taskId);
+  const finish = async (patch: Partial<Task>) => {
+    await refresh();
+    const current = getState().tasks.find((t) => t.id === taskId);
+    if (!current || current.status !== "running") return;
+    Object.assign(current, patch, { updatedAt: now() });
+    save();
+  };
   try {
     const reply = await complete({
       messages: [
-        { role: "system", content: systemPrompt(agent, company) },
-        {
-          role: "user",
-          content: `The founder approved this task. Produce the finished deliverable now, in Markdown, with no preamble.\n\nTask: ${task.title}\n\n${task.description}\n\nEnd with a short "Your next step" section.`,
-        },
+        { role: "system", content: systemPrompt(getState(), task.agent) },
+        { role: "user", content: `Write the finished deliverable now, in Markdown, with no preamble. Keep it tight and easy to scan.\n\n${task.title}\n\n${task.brief}\n\nEnd with "## Your next step" and one action.` },
       ],
-      web: agent.role === "research",
-      maxTokens: 10000,
+      web: task.agent === "marcus",
+      maxTokens: 8000,
     });
-    let text = reply.text;
-    if (!text) throw new LlmError("The model returned nothing.");
-    if (reply.truncated) text += "\n\n_(Cut off at the length limit. Ask in chat for the rest.)_";
-
-    await refresh();
-    const current = getTask(taskId);
-    // Cancelled (Pause All) while we were waiting: discard the output.
-    if (!current || current.status !== "running") return;
-    updateTask(taskId, {
-      status: "completed",
-      progress: 100,
-      result: text,
-      summary: "Ready for your review.",
-      completedAt: new Date().toISOString(),
-      logs: log(current, "success", "Deliverable written. Not yet reviewed."),
-    });
-    updateAgent(agent.id, {
-      status: "active",
-      currentActivity: `Finished: ${task.title}`,
-      tasksCompleted: agent.tasksCompleted + 1,
-      creditsConsumed: agent.creditsConsumed + task.creditCost,
-      lastActiveAt: new Date().toISOString(),
-    });
+    if (!reply.text) throw new LlmError("Nothing came back.");
+    await finish({ status: "done", result: reply.text + (reply.truncated ? "\n\n_Cut off at the length limit._" : ""), error: undefined });
   } catch (err) {
-    await refresh();
-    failRun(taskId, err instanceof Error ? err.message : "The run failed.");
+    await finish({ status: "failed", error: err instanceof Error ? err.message : "Something went wrong." });
   } finally {
     inFlight.delete(taskId);
   }
 }
 
-/** Locally the run just continues in this process; on Netlify it goes to a background function. */
-function runInBackground(taskId: ID): void {
+/** Marks a saved task as running and starts it. */
+export function startTask(task: Task): void {
+  requireKey();
+  Object.assign(task, { status: "running", error: undefined, result: undefined, updatedAt: now() });
+  save();
   const request = requestData.getStore();
   if (!hosted() || !request) {
-    void runTask(taskId);
+    void runTask(task.id);
     return;
   }
+  // The background function reads saved data, so call it only after saving.
   request.after.push(async () => {
     const res = await fetch(`${process.env.URL || request.origin}/.netlify/functions/run-task`, {
       method: "POST",
       headers: { "x-run-key": await runKey() },
-      body: JSON.stringify({ taskId }),
+      body: JSON.stringify({ taskId: task.id }),
     }).catch(() => null);
-    if (!res?.ok) {
-      await commit();
-      failRun(taskId, "Could not start the run. Retry it.");
-    }
+    if (res?.ok) return;
+    await commit();
+    const current = getState().tasks.find((t) => t.id === task.id);
+    if (current) Object.assign(current, { status: "failed", error: "Could not start. Try again." });
+    save();
   });
 }
 
-/** Creates a running task, reserves credits and starts the model in the background. */
-export function startTask(
-  input: Pick<Task, "companyId" | "agentId" | "title" | "description" | "category" | "creditCost"> &
-    Partial<Pick<Task, "approvalId" | "nightshiftId" | "priority">>
-): Task {
-  const now = new Date().toISOString();
-  const task = createTask({
-    priority: "medium",
-    ...input,
-    id: generateId("task"),
-    status: "running",
-    progress: 30,
-    aiRun: true,
-    refunded: false,
-    logs: [{ id: generateId("lg"), timestamp: now, level: "info", message: "Started." }],
-    startedAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
-  moveCredits(task, -task.creditCost, "reserve", `Reserved: ${task.title}`);
-  updateAgent(task.agentId, { status: "working", currentActivity: `Working on: ${task.title}` });
-  runInBackground(task.id);
-  return task;
-}
-
-export function rerunTask(taskId: ID): Task | null {
-  const existing = getTask(taskId);
-  if (!existing) return null;
-  if (existing.status === "running") return existing;
-  const task = updateTask(taskId, {
-    status: "running",
-    progress: 30,
-    aiRun: true,
-    refunded: false,
-    refundAmount: 0,
-    result: undefined,
-    summary: undefined,
-    completedAt: undefined,
-    logs: log(existing, "info", "Retrying."),
-  });
-  if (!task) return null;
-  moveCredits(task, -task.creditCost, "reserve", `Retry: ${task.title}`);
-  updateAgent(task.agentId, { status: "working", currentActivity: `Working on: ${task.title}` });
-  runInBackground(task.id);
-  return task;
-}
-
-/** Fail and refund runs that were cut off (server restart, or past Netlify's 15 minute limit). */
-export function recoverStaleRuns(companyId?: ID): void {
-  for (const task of listTasks(companyId)) {
-    const lost = hosted()
-      ? Date.now() - Date.parse(task.logs.at(-1)?.timestamp ?? task.createdAt) > 16 * 60_000
-      : !inFlight.has(task.id);
-    if (task.aiRun && task.status === "running" && lost) {
-      failRun(task.id, "The run was interrupted. Retry it.");
+/** Fails runs that were cut off (server restart, or past Netlify's 15 minute limit). */
+export function recoverStaleRuns(): void {
+  for (const task of getState().tasks) {
+    const lost = hosted() ? Date.now() - Date.parse(task.updatedAt) > 16 * 60_000 : !inFlight.has(task.id);
+    if (task.status === "running" && lost) {
+      Object.assign(task, { status: "failed", error: "This was interrupted. Try again." });
+      save();
     }
   }
 }

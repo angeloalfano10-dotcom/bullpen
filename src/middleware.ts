@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-// Anyone who gets in can spend the owner's OpenRouter credit, so the whole site is locked.
+// Anyone who gets in can spend the owner's OpenRouter credit, so the app is locked.
 export function middleware(req: NextRequest) {
   const password = process.env.APP_PASSWORD;
   if (!password) {
@@ -41,4 +41,5 @@ function passwordMatches(header: string | null, password: string): boolean {
   }
 }
 
-export const config = { matcher: "/((?!_next/static|_next/image|\\.netlify|icon.svg|favicon.ico).*)" };
+// Published pages (/s/...) are public on purpose.
+export const config = { matcher: "/((?!s/|_next/static|_next/image|\\.netlify|icon.svg|favicon.ico).*)" };

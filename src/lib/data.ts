@@ -2,9 +2,8 @@
 // Each request loads the data from Netlify Blobs, and writes it back if it changed.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getStore } from "@netlify/blobs";
-import { createSeedStore } from "./seed";
 import { merge } from "./merge";
-import type { PolsiaStore } from "@/types/polsia";
+import { emptyState, type State } from "./state";
 
 export const hosted = (): boolean =>
   Boolean(
@@ -14,7 +13,7 @@ export const hosted = (): boolean =>
   );
 
 interface RequestData {
-  data: PolsiaStore;
+  data: State;
   /** The data as last read or written, to work out what this request changed. */
   base: string;
   etag?: string;
@@ -27,7 +26,7 @@ interface RequestData {
 const globals = globalThis as { __requestData?: AsyncLocalStorage<RequestData> };
 export const requestData = (globals.__requestData ??= new AsyncLocalStorage<RequestData>());
 
-const KEY = "store";
+const KEY = "state-v2";
 // Passing a signal stops Next.js de-duplicating (and copying) these requests. A copied
 // response body cannot be discarded on its own, which leaves the storage library waiting forever.
 const uncached: typeof fetch = (url, init) =>
@@ -36,12 +35,12 @@ const blobs = () => getStore({ name: "bullpen", consistency: "strong", fetch: un
 
 async function read() {
   const entry = await blobs().getWithMetadata(KEY, { type: "json" });
-  return entry ? { data: entry.data as PolsiaStore, etag: entry.etag } : null;
+  return entry ? { data: entry.data as State, etag: entry.etag } : null;
 }
 
 async function load(origin: string): Promise<RequestData> {
   const found = await read();
-  const data = found?.data ?? createSeedStore();
+  const data = found?.data ?? emptyState();
   // A new site has nothing saved yet, so the starter data gets written on first use.
   return { data, base: JSON.stringify(data), etag: found?.etag, dirty: !found, origin, after: [] };
 }
@@ -62,7 +61,7 @@ async function save(ctx: RequestData): Promise<void> {
       ctx.etag = undefined;
       continue;
     }
-    ctx.data = merge(JSON.parse(ctx.base), ctx.data, latest.data) as PolsiaStore;
+    ctx.data = merge(JSON.parse(ctx.base), ctx.data, latest.data) as State;
     ctx.base = JSON.stringify(latest.data);
     ctx.etag = latest.etag;
   }
