@@ -52,7 +52,8 @@ async function handle(req: NextRequest) {
     } else if (input.type === "deleteTask") {
       state.tasks = state.tasks.filter((t) => t.id !== input.id);
     } else if (input.type === "tick") {
-      if (QUESTS.find((q) => q.id === input.quest)?.kind !== "you") throw new LlmError("That step ticks itself.", 400);
+      const kind = QUESTS.find((q) => q.id === input.quest)?.kind;
+      if (kind !== "you" && kind !== "flyer") throw new LlmError("That step ticks itself.", 400);
       state.checked = state.checked.includes(input.quest)
         ? state.checked.filter((id) => id !== input.quest)
         : [...state.checked, input.quest];

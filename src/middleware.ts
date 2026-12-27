@@ -42,4 +42,4 @@ function passwordMatches(header: string | null, password: string): boolean {
 }
 
 // Published pages (/s/...) are public on purpose.
-export const config = { matcher: "/((?!s/|_next/static|_next/image|\\.netlify|icon.svg|favicon.ico).*)" };
+export const config = { matcher: "/((?!s/|welcome|_next/static|_next/image|\\.netlify|icon.svg|favicon.ico).*)" };

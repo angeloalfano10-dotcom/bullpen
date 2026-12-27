@@ -1,68 +1,75 @@
 "use client";
 
-// Home: the path to a first paying customer, with one thing to do next.
+// The plan: every step to a first customer, with the next one open.
 import * as React from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
-import { ArrowRight, Check, Lock } from "lucide-react";
+import { animate, stagger, svg } from "animejs";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowRight, Check, ChevronDown } from "lucide-react";
+import { TextReveal } from "@/components/affect/text-reveal";
+import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { useApp } from "@/components/app";
-import { CountUp, enter, Ring, spring } from "@/components/fx";
+import { enter } from "@/components/fx";
 import { isDone, progress, QUESTS, type Quest } from "@/lib/quests";
 import { agent } from "@/lib/team";
 
-export default function Home() {
+export default function Plan() {
   const { state } = useApp();
-  const stats = progress(state);
-  const share = stats.done / QUESTS.length;
+  const { done, current } = progress(state);
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const open = picked ?? current?.id;
+  const list = React.useRef<HTMLOListElement>(null);
+
+  // Anime.js draws each finished step's tick.
+  React.useEffect(() => {
+    const ticks = list.current?.querySelectorAll<SVGPathElement>("[data-tick]");
+    if (!ticks?.length) return;
+    const animation = animate(svg.createDrawable(ticks), { draw: ["0 0", "0 1"], duration: 700, delay: stagger(140, { start: 250 }), ease: "inOutQuart" });
+    return () => void animation.revert();
+  }, [done]);
 
   return (
     <>
-      <header className="flex items-center justify-between gap-6">
-        <div>
-          <h1 className="text-4xl leading-tight md:text-6xl">Your first customer</h1>
-          <p className="mt-2 text-muted">{stats.current ? `Next up: ${stats.current.title.toLowerCase()}.` : "Every step is done."}</p>
-        </div>
-        <Ring fill={share} size={112}>
-          <span className="text-center">
-            <span className="font-display block text-3xl"><CountUp value={Math.round(share * 100)} />%</span>
-            <span className="block text-[11px] text-muted">{stats.done} of {QUESTS.length}</span>
-          </span>
-        </Ring>
-      </header>
+      <h1 className="text-4xl leading-tight md:text-6xl"><TextReveal as="span" text="Your first customer" stagger={90} /></h1>
+      <p className="mt-2 text-muted">{current ? `${done} of ${QUESTS.length} done. Next: ${current.title.toLowerCase()}.` : "Every step is done. Do it again."}</p>
+      <div className="mt-6 h-px bg-line">
+        <motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${(done / QUESTS.length) * 100}%` }} transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }} />
+      </div>
 
-      <ol className="mt-10">
+      <ol ref={list} className="mt-4">
         {QUESTS.map((quest, i) => {
-          const done = isDone(state, quest);
-          const current = stats.current?.id === quest.id;
+          const finished = isDone(state, quest);
+          const expanded = open === quest.id;
           return (
-            <motion.li key={quest.id} {...enter(i)} className="relative flex gap-4 pb-4 md:gap-6">
-              {i < QUESTS.length - 1 && (
-                <span aria-hidden className="absolute top-11 bottom-0 left-[21px] w-px bg-line">
-                  {done && <motion.span className="absolute inset-0 origin-top bg-ink/60" initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ delay: 0.3 + i * 0.12, duration: 0.5 }} />}
+            <motion.li key={quest.id} {...enter(i)} className="border-b border-line">
+              <button className="group flex w-full cursor-pointer items-center gap-4 py-4 text-left" aria-expanded={expanded} onClick={() => setPicked(expanded ? "" : quest.id)}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-sm transition-colors ${finished ? "border-ink/50" : current?.id === quest.id ? "border-ink bg-ink text-night" : "border-line text-muted group-hover:border-muted"}`}>
+                  {finished ? (
+                    <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-label="Done"><path data-tick d="M2.5 8.5 6.2 12 13.5 4.5" /></svg>
+                  ) : i + 1}
                 </span>
-              )}
-              <motion.span 
-                className={`z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${done ? "border-ink/60 bg-night text-ink" : current ? "border-ink bg-ink text-night" : "border-line bg-night text-muted"}`}>
-                {done ? <Check className="h-5 w-5" /> : current ? i + 1 : <Lock className="h-4 w-4" />}
-              </motion.span>
-              <motion.div layout transition={spring} className={`min-w-0 flex-1 ${current ? "card halo p-6" : "pt-2.5"}`}>
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2 className={current ? "text-3xl" : `text-xl ${done ? "" : "text-muted"}`}>{quest.title}</h2>
-                  <span className={`shrink-0 text-xs font-medium ${"text-muted"}`}>{done ? "Done" : `${quest.xp} points`}</span>
-                </div>
-                {current && <Step quest={quest} />}
-                {done && <Review quest={quest} />}
-              </motion.div>
+                <span className={`font-display flex-1 text-2xl ${finished ? "text-muted" : ""}`}>{quest.title}</span>
+                <ChevronDown className={`h-4 w-4 text-muted transition-transform duration-300 ${expanded ? "rotate-180" : ""}`} />
+              </button>
+              <AnimatePresence initial={false}>
+                {expanded && (
+                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+                    <div className="pb-6 md:pl-[3.25rem]">
+                      <p className="text-muted">{quest.why}</p>
+                      <div className="mt-4"><Step quest={quest} finished={finished} /></div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </motion.li>
           );
         })}
       </ol>
-      {!stats.current && <motion.p {...enter()} className="card halo font-display p-8 text-center text-3xl">You have a paying customer. Now do it again.</motion.p>}
     </>
   );
 }
 
-function Step({ quest }: { quest: Quest }) {
+function Step({ quest, finished }: { quest: Quest; finished: boolean }) {
   const { state, act } = useApp();
   const [busy, setBusy] = React.useState(false);
   const task = state.tasks.find((t) => t.quest === quest.id);
@@ -71,40 +78,25 @@ function Step({ quest }: { quest: Quest }) {
     await act(action);
     setBusy(false);
   };
+  const go = (href: string, label: string) => <Link className={`btn ${finished ? "btn-quiet" : ""}`} href={href}>{label} <ArrowRight className="h-4 w-4" /></Link>;
 
+  if (quest.kind === "setup") return go("/team", "Talk it over with your team");
+  if (quest.kind === "publish") return go("/website", finished ? "Edit your page" : "Finish your page");
+  if (quest.kind === "flyer") return go("/flyer", finished ? "Open your flyer" : "Make your flyer");
+  if (quest.kind === "you")
+    return (
+      <button className={`btn ${finished ? "btn-quiet" : ""}`} disabled={busy} onClick={() => run({ type: "tick", quest: quest.id })}>
+        {finished ? "Not done yet" : <><Check className="h-4 w-4" /> I did this</>}
+      </button>
+    );
+  if (finished && task) return go(`/work#${task.id}`, "Read it");
+  if (task?.status === "running") return <ThinkingLoader phases={[`${agent(task.agent).name} is on it`, "Writing it up", "Nearly there"]} interval={5000} />;
   return (
     <>
-      <p className="mt-2 text-muted">{quest.why}</p>
-      <div className="mt-5">
-        {quest.kind === "publish" && <Link className="btn" href="/website">Finish your page <ArrowRight className="h-4 w-4" /></Link>}
-        {quest.kind === "you" && <button className="btn" disabled={busy} onClick={() => run({ type: "tick", quest: quest.id })}><Check className="h-4 w-4" /> I did this</button>}
-        {quest.kind === "task" &&
-          (task?.status === "running" ? (
-            <div>
-              <p className="busy text-sm">{agent(task.agent).name} is working on it. You can leave this page.</p>
-              <div className="mt-3 h-px overflow-hidden bg-line">
-                <motion.div className="h-full w-1/3 bg-gradient-to-r from-transparent via-ink to-transparent" animate={{ x: ["-100%", "300%"] }} transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }} />
-              </div>
-            </div>
-          ) : (
-            <>
-              {task?.status === "failed" && <p className="bad mb-3">{task.error}</p>}
-              <button className="btn" disabled={busy} onClick={() => run({ type: "startQuest", quest: quest.id })}>
-                {task?.status === "failed" ? "Try again" : `Have ${agent(quest.agent!).name} do it`} <ArrowRight className="h-4 w-4" />
-              </button>
-            </>
-          ))}
-      </div>
+      {task?.status === "failed" && <p className="bad mb-3">{task.error}</p>}
+      <button className="btn" disabled={busy} onClick={() => run({ type: "startQuest", quest: quest.id })}>
+        {task?.status === "failed" ? "Try again" : `Have ${agent(quest.agent!).name} do it`} <ArrowRight className="h-4 w-4" />
+      </button>
     </>
   );
-}
-
-function Review({ quest }: { quest: Quest }) {
-  const { state, act } = useApp();
-  const task = state.tasks.find((t) => t.quest === quest.id && t.status === "done");
-  const link = "cursor-pointer text-sm text-muted underline underline-offset-4 transition-colors hover:text-ink";
-  if (quest.kind === "task" && task) return <Link className={link} href={`/work#${task.id}`}>Read it</Link>;
-  if (quest.kind === "publish" && state.page) return <a className={link} href={`/s/${state.page.slug}`} target="_blank" rel="noreferrer">See your page</a>;
-  if (quest.kind === "you") return <button className={link} onClick={() => act({ type: "tick", quest: quest.id })}>Undo</button>;
-  return null;
 }

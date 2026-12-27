@@ -4,6 +4,7 @@ import * as React from "react";
 import { motion } from "motion/react";
 import { ArrowUp } from "lucide-react";
 import { useApp } from "@/components/app";
+import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { enter, spring } from "@/components/fx";
 import { Markdown } from "@/components/Markdown";
 import { TaskCard } from "@/components/task-card";
@@ -97,9 +98,7 @@ export default function Team() {
             <>
               <Bubble you text={live.you} />
               {live.reply ? <Bubble text={live.reply} /> : (
-                <div className="flex gap-1.5 self-start px-2 py-3" aria-label={`${me.name} is typing`}>
-                  {[0, 1, 2].map((i) => <motion.span key={i} className="h-1.5 w-1.5 rounded-full bg-ink" animate={{ y: [0, -7, 0], opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.12 }} />)}
-                </div>
+                <ThinkingLoader className="self-start" phases={[`${me.name} is thinking`, "Writing a reply"]} />
               )}
             </>
           )}

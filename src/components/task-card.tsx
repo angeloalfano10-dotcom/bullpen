@@ -7,6 +7,7 @@ import type { Task } from "@/lib/state";
 import { agent } from "@/lib/team";
 import { useApp } from "./app";
 import { enter } from "./fx";
+import { Loader } from "./lottie";
 import { Markdown } from "./Markdown";
 
 export function TaskCard({ task, startOpen = false, index = 0 }: { task: Task; startOpen?: boolean; index?: number }) {
@@ -24,7 +25,8 @@ export function TaskCard({ task, startOpen = false, index = 0 }: { task: Task; s
   return (
     <motion.article id={task.id} {...enter(index)} className={`card w-full p-5 ${task.status === "running" ? "halo" : ""}`}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        {task.status === "running" && <Loader size={40} />}
+        <div className="min-w-0 flex-1">
           <h3 className="text-xl leading-snug">{task.title}</h3>
           <p className={`mt-1 text-sm ${task.status === "running" ? "busy" : "text-muted"}`}>
             {{ proposed: `${who} can write this`, running: `${who} is writing…`, done: `By ${who}`, failed: task.error }[task.status]}

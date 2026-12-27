@@ -11,14 +11,21 @@
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.15",
+    "@vgpu/wgsl": "^0.7.1",
+    "animejs": "^5.1.0",
     "clsx": "^2.1.1",
+    "gifenc": "^1.0.3",
+    "konva": "^10.14.0",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^0.511.0",
     "motion": "^15.0.3",
     "next": "^15.3.3",
+    "ola": "^1.2.2",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "recharts": "^2.15.3",
     "tailwind-merge": "^3.3.0",
+    "vgpu": "^0.7.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {
