@@ -15,17 +15,17 @@ import { ThemeToggle } from "@/components/theme";
 import { PLANS } from "@/lib/plans";
 
 const FAQ = [
-  ["Can I use Bullpen to start a brand-new business?", "Yes. Pick “Start a business” at the top, tell us your skills or rough idea, and get three scored, realistic business blueprints for free — complete with offer, pricing, a hosted page, first prospects, and outreach."],
-  ["What if I already run a business?", "Pick “Scale a business” and paste your website (or describe what you sell). We score your site on real conversion and speed checks, then build a five-move growth plan to bring in more customers and bigger sales."],
-  ["What does the website check look at?", "Your page itself: mobile layout, response speed, clear calls to action, booking or enquiry paths, visible prices, reviews, and what search engines read. Real checks, no guessing."],
-  ["What do I use Bullpen for every day?", "Seeing who to reply to next, finding verified businesses to approach, writing messages in email or WhatsApp, sending online quotes clients can accept from their phone, and running your AI team."],
-  ["Will you change my existing website?", "No, we never touch your existing site. You get finished copy to paste in, plus a standalone hosted offer page you can publish and share any time."],
-  ["Will my business really be 10x better?", "Nobody honest can promise that. We give you a sharper offer, verified leads, ready-to-send work, and a clear daily queue. Your customers decide the rest."],
+  ["Can I use Bullpen to start a brand-new business?", "Yes. Pick “Start a business” at the top, tell us your skills or rough idea, and get three scored, AI-proof business blueprints for free — each passing a strict “why can’t they just use ChatGPT?” test."],
+  ["What happens the second I sign up?", "Your 4 AI departments go to work automatically: Sam publishes your live offer page, Marcus finds real verified buyers, Maya attaches ready-to-send personalized pitches to each buyer, and Elena builds your first priced client quote."],
+  ["What if I already run a business?", "Pick “Scale a business” and paste your website (or describe what you sell). We audit your site on real conversion and speed checks, then launch all 4 departments to fix leaks, find new buyers, write outreach, and draft quotes."],
+  ["What do I use Bullpen for every day?", "Sending the pitches Maya already wrote, following up on hot leads and opened quotes, running another 4-department team sprint on demand, and closing deals from one screen."],
+  ["Will you change my existing website?", "No, we never touch your existing site. You get finished copy to paste in, plus a standalone hosted offer page Sam publishes for you."],
+  ["Will my business really be 10x better?", "Nobody honest can promise that. We skip vague advice and ship real first-dollar assets — live offer page, real verified buyers, personalized pitches, and online quotes — so you can execute right away."],
   ["Can I cancel?", "Yes, any time, from your Account screen."],
 ];
 const INCLUDES = {
-  free: ["Start a new business or scale an existing one", "A 5-move plan + live hosted offer page", "Customers, follow-ups, and online quotes"],
-  pro: ["Everything in Free", "Room to find leads, write outreach, draft quotes, and run your AI team all month"],
+  free: ["Start an AI-proof business or scale an existing one", "4 AI departments ship your live page, real buyers, pitches & first quote on day one", "Customers, follow-ups, and online quotes in one workspace"],
+  pro: ["Everything in Free", "Run on-demand team sprints, lead searches, outreach, and quotes all month"],
 };
 
 export default function Home() {

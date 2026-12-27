@@ -88,37 +88,14 @@ export default function Team() {
   const [error, setError] = React.useState("");
   const end = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const autoSentRef = React.useRef(false);
   const me = agent(who);
   const messages = state.messages.filter((m) => m.agent === who);
   const starters = startersFor(who, state.mode, Boolean(state.site));
 
-  // Read ?agent=&prompt= query params on mount to preselect agent & prefill/focus input.
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const a = params.get("agent") as AgentId | null;
-    const p = params.get("prompt");
-    if (a && VALID_AGENTS.has(a)) setWho(a);
-    if (p) {
-      setDraft(p);
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  }, []);
-
-  // Auto-grow textarea to match content up to 160px.
-  React.useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [draft]);
-
-  React.useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [who, messages.length, live?.reply, live?.artifacts.length]);
-
-  const send = async (text: string) => {
+  const send = React.useCallback(async (text: string, agentOverride?: AgentId) => {
     if (!text.trim() || live) return;
-    const targetAgent = who;
+    const targetAgent = agentOverride ?? who;
     setDraft("");
     setError("");
     setLive({ agent: targetAgent, you: text, reply: "", artifacts: [] });
@@ -154,7 +131,39 @@ export default function Team() {
       setDraft(text);
     }
     setLive(null);
-  };
+  }, [live, who, reload]);
+
+  // Read ?agent=&prompt=&auto=1 query params on mount to preselect agent, prefill, or auto-send once.
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const a = params.get("agent") as AgentId | null;
+    const p = params.get("prompt");
+    const auto = params.get("auto") === "1";
+    const resolvedAgent: AgentId = a && VALID_AGENTS.has(a) ? a : "elena";
+    if (a && VALID_AGENTS.has(a)) setWho(a);
+    if (p && auto && !autoSentRef.current) {
+      autoSentRef.current = true;
+      window.history.replaceState({}, "", "/app/team");
+      void send(p, resolvedAgent);
+      return;
+    }
+    if (p) {
+      setDraft(p);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-grow textarea to match content up to 160px.
+  React.useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
+
+  React.useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [who, messages.length, live?.reply, live?.artifacts.length]);
 
   const showLive = live?.agent === who;
   const replyingElsewhere = Boolean(live && live.agent !== who);

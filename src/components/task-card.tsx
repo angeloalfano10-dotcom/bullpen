@@ -38,7 +38,7 @@ export function TaskCard({ task, startOpen = false, index = 0 }: { task: Task; s
         <div className="min-w-0 flex-1">
           <h3 className="text-xl leading-snug">{task.title}</h3>
           <p className={`mt-1 text-sm ${task.status === "running" ? "busy" : "text-muted"}`}>
-            {{ proposed: `${who} can write this`, running: `${who} is writing…`, done: `By ${who}`, failed: task.error }[task.status]}
+            {{ proposed: `${who} can write this`, queued: `${who} is queued…`, running: `${who} is writing…`, done: `By ${who}`, failed: task.error }[task.status]}
           </p>
         </div>
         {task.status === "done" && (

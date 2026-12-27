@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { startTask } from "@/lib/ai";
+import { launchDepartmentSprint, startTask } from "@/lib/ai";
 import { withUser } from "@/lib/api";
-import { spend } from "@/lib/billing";
-import { LlmError } from "@/lib/llm";
+import { refundSpend, spend } from "@/lib/billing";
+import { commit } from "@/lib/data";
+import { LlmError, requireKey } from "@/lib/llm";
 import { CURRENCIES } from "@/lib/money";
 import { claimSlug, readVisits, releaseQuote, releaseSlug } from "@/lib/public";
 import { runSales, salesActions, type SalesAction } from "@/lib/sales";
@@ -29,12 +30,14 @@ const businessPatch = z
     aiWorkflow: text(500),
     sixtyDayPath: text(500),
     risk: text(300),
+    whyNotAi: text(400),
     outreachScript: text(1500),
   })
   .partial();
 
 const action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("startFix"), id: z.string() }),
+  z.object({ type: z.literal("runSprint") }),
   z.object({ type: z.literal("recheck") }),
   z.object({ type: z.literal("startTask"), id: z.string() }),
   z.object({ type: z.literal("deleteTask"), id: z.string() }),
@@ -74,6 +77,16 @@ const action = z.discriminatedUnion("type", [
   ...salesActions,
 ]);
 
+function resolveOrigin(req: NextRequest): string {
+  const envUrl = process.env.CONTEXT === "production" ? process.env.URL : process.env.DEPLOY_PRIME_URL || process.env.URL;
+  if (envUrl) {
+    try {
+      return new URL(envUrl).origin;
+    } catch {}
+  }
+  return req.nextUrl.origin;
+}
+
 export const POST = withUser(async (req: NextRequest, user) => {
   const parsed = action.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new LlmError(parsed.error.issues[0]?.message ?? "That didn't work.", 400);
@@ -96,9 +109,25 @@ export const POST = withUser(async (req: NextRequest, user) => {
         createdAt: at,
         updatedAt: at,
       };
+      requireKey();
       await spend();
       state.tasks = [task, ...state.tasks.filter((t) => !(t.fix === fix.id && t.status === "failed"))];
       startTask(task);
+    }
+  } else if (input.type === "runSprint") {
+    if (!state.business) throw new LlmError("Set up your business first.", 400);
+    const activeSprint =
+      state.sprint &&
+      state.tasks.some((t) => t.sprintId === state.sprint!.id && (t.status === "running" || t.status === "queued"));
+    if (activeSprint) throw new LlmError("Your team is already running a sprint.", 409);
+    requireKey();
+    await spend();
+    await commit();
+    try {
+      await launchDepartmentSprint(resolveOrigin(req), "sprint");
+    } catch (err) {
+      await refundSpend();
+      throw err;
     }
   } else if (input.type === "recheck") {
     if (!state.site) throw new LlmError("There's no website to check.", 400);
@@ -108,6 +137,7 @@ export const POST = withUser(async (req: NextRequest, user) => {
     const task = state.tasks.find((t) => t.id === input.id);
     if (!task) throw new LlmError("That task is gone.", 404);
     if (task.status !== "running") {
+      requireKey();
       await spend();
       startTask(task);
     }
@@ -168,6 +198,10 @@ export const POST = withUser(async (req: NextRequest, user) => {
     await Promise.all([oldSlug ? releaseSlug(oldSlug, user.id) : Promise.resolve(), ...oldQuotes.map((id) => releaseQuote(id, user.id))]);
   } else {
     const res = await runSales(input as SalesAction, user.id);
+    if (input.type === "contacted") {
+      const c = state.customers.find((x) => x.id === input.id);
+      if (c) c.draftMessage = undefined;
+    }
     if (input.type === "duplicateQuote" && res?.id) {
       extra = { ok: true, id: res.id };
     }

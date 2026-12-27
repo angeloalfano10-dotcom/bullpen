@@ -17,13 +17,14 @@ function mergeVisits(
 }
 
 export function view(user: Account, extraVisits?: Record<string, { count: number }>) {
-  const { billing, usage: _usage, site, visits, mode, ...state } = getState();
+  const { billing, usage: _usage, site, visits, mode, sprint, ...state } = getState();
   const { used, limit } = allowance();
   const { text: _text, ...check } = site ?? { text: "" };
   const resolvedMode: Mode = mode === "start" ? "start" : "scale";
   return {
     ...state,
     mode: resolvedMode,
+    sprint: sprint ?? null,
     visits: mergeVisits(visits, extraVisits),
     site: site ? (check as Omit<typeof site, "text">) : null,
     quota: { used, limit, pro: billing.pro },

@@ -21,6 +21,7 @@ export interface Business {
   sixtyDayPath?: string;
   risk?: string;
   viability?: number;
+  whyNotAi?: string;
   leadQuery?: { who: string; where: string };
   outreachScript?: string;
 }
@@ -34,6 +35,7 @@ export interface BusinessIdea {
   price: string;
   currency?: string;
   whyTheyPay: string;
+  whyNotAi?: string;
   freeSample: string;
   aiWorkflow: string;
   whereToFind: string;
@@ -59,6 +61,13 @@ export interface Prospect {
   opener?: string;
   whatsapp?: string;
   social?: string;
+}
+
+export interface CustomerDraft {
+  channel: "email" | "whatsapp" | "dm";
+  subject?: string;
+  body: string;
+  createdAt: string;
 }
 
 export type ChatArtifact =
@@ -100,18 +109,40 @@ export interface Fix {
   brief: string;
 }
 
+export type TaskKind = "standard" | "dept_page" | "dept_leads" | "dept_outreach" | "dept_quote";
+
+export interface TaskMeta {
+  dept: string;
+  action: string;
+  outcome?: string;
+  link?: string;
+  count?: number;
+  quoteId?: string;
+  slug?: string;
+}
+
 export interface Task {
   id: string;
   agent: AgentId;
   title: string;
   brief: string;
-  status: "proposed" | "running" | "done" | "failed";
+  status: "proposed" | "queued" | "running" | "done" | "failed";
+  kind?: TaskKind;
+  meta?: TaskMeta;
+  sprintId?: string;
   /** The fix this task belongs to, if any. */
   fix?: string;
   result?: string;
   error?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Sprint {
+  id: string;
+  startedAt: string;
+  mode: "kickoff" | "sprint";
+  taskIds: string[];
 }
 
 export interface Message {
@@ -151,6 +182,7 @@ export interface Customer {
   /** The day to get back to them, as 2026-12-31. */
   followUp?: string;
   wonAt?: string;
+  draftMessage?: CustomerDraft;
   createdAt: string;
   log: { id: string; at: string; text: string }[];
 }
@@ -180,6 +212,7 @@ export interface State {
   /** The latest check of their website, with past scores. */
   site: (SiteCheck & { text: string; history: { at: string; score: number }[] }) | null;
   tasks: Task[];
+  sprint: Sprint | null;
   messages: Message[];
   page: Page | null;
   /** Fixes the owner says are live. */
@@ -200,6 +233,7 @@ export const emptyState = (): State => ({
   fixes: [],
   site: null,
   tasks: [],
+  sprint: null,
   messages: [],
   page: null,
   checked: [],
@@ -214,7 +248,9 @@ export const emptyState = (): State => ({
 /** Caps finished/failed tasks so a single account record cannot grow without bound. */
 export function pruneTasks(tasks: Task[], max = 60): Task[] {
   if (tasks.length <= max) return tasks;
-  const active = new Set(tasks.filter((t) => t.status === "running" || t.status === "proposed").map((t) => t.id));
+  const active = new Set(
+    tasks.filter((t) => t.status === "running" || t.status === "queued" || t.status === "proposed").map((t) => t.id)
+  );
   const removable = tasks
     .filter((t) => !active.has(t.id))
     .sort((a, b) => Date.parse(a.updatedAt || a.createdAt) - Date.parse(b.updatedAt || b.createdAt));
@@ -226,7 +262,12 @@ export function pruneTasks(tasks: Task[], max = 60): Task[] {
 /** Fills in anything a record saved by an older version is missing. */
 export function upgrade(saved: Partial<State> & { signups?: { email: string; at: string }[] }): State {
   const { signups = [], ...rest } = saved;
-  const state: State = { ...emptyState(), ...rest, mode: rest.mode === "start" ? "start" : "scale" };
+  const state: State = {
+    ...emptyState(),
+    ...rest,
+    mode: rest.mode === "start" ? "start" : "scale",
+    sprint: rest.sprint ?? null,
+  };
   state.tasks = pruneTasks(state.tasks);
   // Emails once collected in a plain list are customers now.
   const known = new Set(state.customers.map((c) => c.email.toLowerCase()));

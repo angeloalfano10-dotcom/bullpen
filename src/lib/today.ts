@@ -11,7 +11,16 @@ export interface Todo {
   href: string;
 }
 
-type Known = Pick<State, "customers" | "quotes" | "page" | "fixes" | "checked" | "tasks"> & { mode?: Mode };
+type Known = Pick<State, "customers" | "quotes" | "page" | "fixes" | "checked" | "tasks"> & {
+  mode?: Mode;
+  visits?: Record<string, { count: number }>;
+};
+
+const CHANNEL_LABEL: Record<string, string> = {
+  email: "email",
+  whatsapp: "WhatsApp",
+  dm: "DM",
+};
 
 export function todos(state: Known): Todo[] {
   const list: Todo[] = [];
@@ -47,7 +56,26 @@ export function todos(state: Known): Todo[] {
     });
   }
 
-  // 3. Overdue or due-today follow-ups.
+  // 3. Ready-to-fire Maya pitches drafted automatically for real buyers.
+  let draftCount = 0;
+  for (const c of state.customers.filter((c) => c.draftMessage && c.stage !== "won" && c.stage !== "lost")) {
+    if (draftCount >= 3) break;
+    const href = `/app/customers/${c.id}`;
+    if (seen.has(href)) continue;
+    seen.add(href);
+    draftCount++;
+    const ch = CHANNEL_LABEL[c.draftMessage!.channel] ?? "message";
+    const preview = c.draftMessage!.body.replace(/\s+/g, " ").trim().slice(0, 110);
+    list.push({
+      id: `pitch-${c.id}`,
+      title: `Send Maya's pitch to ${c.name}`,
+      detail: preview ? `Ready-to-send ${ch}: “${preview}${c.draftMessage!.body.length > 110 ? "…" : ""}”` : `Maya drafted a ready-to-send ${ch} pitch.`,
+      button: "Review & send",
+      href,
+    });
+  }
+
+  // 4. Overdue or due-today follow-ups.
   for (const c of state.customers
     .filter((c) => c.followUp && c.followUp <= today && c.stage !== "lost")
     .sort((a, b) => a.followUp!.localeCompare(b.followUp!))) {
@@ -61,19 +89,43 @@ export function todos(state: Known): Todo[] {
     list.push({ id: `follow-${c.id}`, title: `Follow up with ${c.name}`, detail, button: "Write a follow-up", href });
   }
 
-  // 4. Draft quotes waiting to be sent.
+  // 5. Ready draft quotes (Elena's first-dollar quote or owner drafts).
   for (const q of state.quotes.filter((q) => q.status === "draft")) {
-    const name = state.customers.find((c) => c.id === q.customerId)?.name ?? "your customer";
+    const amount = total(q);
+    const customer = q.customerId ? state.customers.find((c) => c.id === q.customerId) : undefined;
+    if (!customer && amount > 0) {
+      list.push({
+        id: `draft-${q.id}`,
+        title: `Review & send Elena's quote (${money(amount, q.currency)})`,
+        detail: `${q.title || "Starter quote"} — pick a buyer and send the private accept link.`,
+        button: "Open quote",
+        href: `/app/quotes/${q.id}`,
+      });
+    } else {
+      const name = customer?.name ?? "your customer";
+      list.push({
+        id: `draft-${q.id}`,
+        title: amount > 0 ? `Review & send quote to ${name} (${money(amount, q.currency)})` : `Finish the quote for ${name}`,
+        detail: `${q.title || "Untitled"}, ${money(amount, q.currency)} so far.`,
+        button: "Open quote",
+        href: `/app/quotes/${q.id}`,
+      });
+    }
+  }
+
+  // 6. Live page shipped by Sam that still needs traffic / sharing.
+  const totalVisits = Object.values(state.visits ?? {}).reduce((sum, v) => sum + (v?.count ?? 0), 0);
+  if (state.page?.published && totalVisits === 0) {
     list.push({
-      id: `draft-${q.id}`,
-      title: `Finish the quote for ${name}`,
-      detail: `${q.title || "Untitled"}, ${money(total(q), q.currency)} so far.`,
-      button: "Open the quote",
-      href: `/app/quotes/${q.id}`,
+      id: "share-page",
+      title: `Share your live page /s/${state.page.slug}`,
+      detail: "Sam published your offer page. Drop the link in your outreach or bio so buyers can enquire directly.",
+      button: "Open page",
+      href: "/app/website",
     });
   }
 
-  // 5. Mode-specific launch / growth priorities.
+  // 7. Mode-specific launch / growth priorities.
   if (isStart) {
     if (state.page && !state.page.published) {
       list.push({
@@ -92,7 +144,7 @@ export function todos(state: Known): Todo[] {
         button: "Find prospects",
         href: "/app/customers?find=1",
       });
-    } else if (!state.customers.some((c) => c.stage !== "new")) {
+    } else if (!state.customers.some((c) => c.stage !== "new") && draftCount === 0) {
       const first = state.customers[0];
       list.push({
         id: "launch-outreach",
@@ -123,7 +175,7 @@ export function todos(state: Known): Todo[] {
     }
   }
 
-  // 6. Next unfinished move from the 5-step plan.
+  // 8. Next unfinished move from the 5-step plan.
   const { current } = progress(state);
   if (current && current.kind !== "page") {
     const ready = state.tasks.some((t) => t.fix === current.id && t.status === "done");

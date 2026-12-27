@@ -21,7 +21,7 @@ import type { BusinessIdea, Mode } from "@/lib/state";
 const SCALE_WORDS = ["agency", "SaaS", "studio", "shop", "bakery", "clinic", "brand", "business"];
 const START_WORDS = ["agency", "studio", "service", "product", "shop", "startup", "brand", "business"];
 const EXAMPLE_URL = "berkshirehathaway.com";
-const EXAMPLE_PROMPT = "Short-form video & conversion landing pages for local gyms";
+const EXAMPLE_PROMPT = "B2B sales & operations, Austin TX";
 const SEEN_KEY = "bullpen-seen";
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -174,7 +174,7 @@ export function Hero() {
                         minLength={3}
                         maxLength={240}
                         aria-label="Your skills, niche, or rough business idea"
-                        placeholder={ideaStyle === "validate" ? "Your rough idea — e.g. AI ops for dental clinics" : "Skills or niche — e.g. design, fitness, local cafés"}
+                        placeholder={ideaStyle === "validate" ? "Your rough idea — e.g. missed-call booking desk for roofing firms" : "Skills or niche — e.g. B2B sales, video shoots, operations"}
                         disabled={busy}
                         className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-muted"
                         value={prompt}
@@ -212,7 +212,7 @@ export function Hero() {
 
                 {busy && mode === "start" && (
                   <div className="mt-4">
-                    <ThinkingLoader phases={["Checking demand", "Designing three real offers", "Stress-testing pricing", "Scoring viability"]} interval={3500} />
+                    <ThinkingLoader phases={["Filtering out ChatGPT commodities", "Designing three AI-proof businesses", "Stress-testing margins & ROI", "Scoring viability"]} interval={3500} />
                   </div>
                 )}
 
@@ -230,7 +230,7 @@ export function Hero() {
                   </p>
                 ) : (
                   <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-label">
-                    <span>Free scored blueprints, no account needed.</span>
+                    <span>Free AI-proof blueprints, no account needed.</span>
                     <button type="button" disabled={busy} className="cursor-pointer underline underline-offset-4 hover:text-ink" onClick={() => { setPrompt(EXAMPLE_PROMPT); void runIdeas(EXAMPLE_PROMPT, location || "Austin, US", "generate"); }}>
                       Try an example
                     </button>
@@ -240,8 +240,8 @@ export function Hero() {
 
               <p className="max-w-sm text-lg leading-snug text-label md:justify-self-end">
                 {mode === "scale"
-                  ? "Bullpen audits your site, maps the five moves that grow revenue, does the work, and keeps every customer and quote in one place."
-                  : "Bullpen turns your skills or rough idea into a live offer page, verified first leads, outreach scripts, and online quotes in minutes."}
+                  ? "The moment you join, your 4 AI departments go to work automatically — publishing a sharper offer page, finding real buyers, drafting pitches, and building quotes."
+                  : "Pick an AI-proof idea and your 4 AI departments immediately get to work — publishing your offer page, finding verified buyers, writing pitches, and drafting your first quote."}
               </p>
             </motion.div>
           </motion.div>
@@ -334,7 +334,7 @@ function IdeaPreview({ ideas, busy, error, more, again }: { ideas: BusinessIdea[
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-4xl md:text-6xl">Pick one to launch</h1>
-          <p className="mt-2 text-label">Viability ratings are the AI&rsquo;s honest estimate, not a guarantee. Pick one to generate your live page, first leads, and launch plan.</p>
+          <p className="mt-2 max-w-2xl text-label">Every idea passes a strict &ldquo;why can&rsquo;t they just use ChatGPT?&rdquo; test. Pick one and your 4 AI departments immediately publish your offer page, find real buyers, write pitches, and build your first quote.</p>
         </div>
         <div className="flex flex-wrap gap-4 text-sm text-label">
           <button type="button" disabled={busy} className="cursor-pointer underline underline-offset-4 hover:text-ink" onClick={more}>Give me 3 different ones</button>
@@ -367,6 +367,11 @@ function IdeaPreview({ ideas, busy, error, more, again }: { ideas: BusinessIdea[
               </div>
               <p className="mt-4 text-base leading-relaxed">{idea.pitch}</p>
               <p className="mt-3 font-medium text-accent">{idea.price}</p>
+              {idea.whyNotAi && (
+                <p className="mt-3 border-t border-line pt-3 text-sm text-label">
+                  <span className="font-medium text-ink">Why they pay you, not AI:</span> {idea.whyNotAi}
+                </p>
+              )}
               <p className="mt-2 text-sm text-muted">Risk: {idea.risk}</p>
 
               {isOpen && (

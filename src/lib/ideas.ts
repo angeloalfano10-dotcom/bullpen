@@ -1,4 +1,5 @@
-// Start-a-Business Idea Engine: generates 3 high-viability ideas or validates/sharpens a user's own idea.
+// Start-a-Business Idea Engine: generates 3 AI-proof, high-margin businesses or validates/sharpens
+// a founder's own idea against the "Why can't I just use ChatGPT?" gate.
 import { z } from "zod";
 import { IDEA_PROMPT, VALIDATE_IDEA_PROMPT } from "./idea-prompt";
 import { complete, LlmError, readJson } from "./llm";
@@ -67,6 +68,7 @@ export function countryCurrency(country?: string, hint?: string): string {
 const texts = [
   "name",
   "pitch",
+  "whyNotAi",
   "whoBuys",
   "whatTheyGet",
   "price",
@@ -116,6 +118,7 @@ const parsedSchema = z.object({
       z.object({
         name: z.string().trim().min(1),
         pitch: text,
+        whyNotAi: text,
         whoBuys: text,
         whatTheyGet: text,
         price: text,
@@ -151,51 +154,49 @@ const parsedSchema = z.object({
     .min(1),
 });
 
-// Concrete local deliverables that a free chat window cannot hand over.
-const LOCAL_KINDS = [
-  "short vertical videos edited from the business's own photos and clips",
-  "a live one-page website with a booking or enquiry button",
-  "retouched product, food or before-and-after photos with clean studio backgrounds",
-  "a slideshow of offers and prices built to play on a TV screen inside the shop",
-  "a website helper widget that answers common customer questions and captures leads",
-  "an online order or enquiry page reached by a printed counter QR code",
-  "print-ready shop signs, window graphics and table cards",
-  "a logo refresh with a matching set of branded design files",
-  "an online catalogue or mini-shop listing the business's products and prices",
-  "narrated promo or how-to videos using an AI voiceover and clean captions",
-  "animated adverts built from still photos for local promotions",
-  "loyalty card and gift voucher design files ready for a local printer",
-  "a photo gallery website showing the business's finished jobs and projects",
-  "packaging, label and sticker design files ready to print",
-];
-
-// Concrete productized digital / B2B / agency / micro-SaaS offers a free chat window cannot hand over.
+// High-margin, AI-proof online/remote businesses (cash recovery, live human calling/vetting,
+// accountable ops, compliance, procurement, and relationship brokering).
 const ONLINE_KINDS = [
-  "productized landing page rebuilds delivered live in 48 hours for B2B services or SaaS founders",
-  "interactive ROI, pricing or quote calculator widgets embedded on service company websites",
-  "productized e-commerce product-photo and ad-creative packs built from supplier photos",
-  "short-form video clipping and branded caption editing for podcasts, coaches or YouTubers",
-  "B2B sales decks, one-pagers and visual case-study PDF packs ready to send to buyers",
-  "productized client-portal and onboarding workspace setups (Notion/Airtable) for agencies or freelancers",
-  "interactive SaaS product tours and narrated onboarding walkthrough videos",
-  "productized Shopify, Gumroad or Stripe storefront launches for creators and small brands",
-  "niche curated job-board or directory micro-sites monetized with featured listings",
-  "custom lead-magnet kits: designed interactive checklist/calculator + matching signup page",
-  "micro-SaaS single-purpose web tools (booking estimator, proposal generator, or audit widget) sold monthly",
-  "productized email-design and welcome-sequence visual templates built in HTML/Figma for DTC brands",
+  "dead-quote and unbooked-lead reactivation desk for high-ticket trades (roofing, HVAC, solar, dental, medspas) using live human phone and SMS follow-up",
+  "missed-call answering and estimate-booking desk for busy home-service contractors and local clinics",
+  "e-commerce chargeback dispute handling and lost FBA or carrier shipping refund recovery paid as a percentage of cash recovered",
+  "telecom, freight, merchant-processing, and SaaS vendor bill audit and live renegotiation keeping 25-35% of verified savings",
+  "B2B qualified appointment setting and warm phone/LinkedIn outbound for high-ticket service firms ($10k+ contracts)",
+  "multi-location Google Business Profile suspension reinstatement, verification, and fake-review dispute management",
+  "specialized talent sourcing and live human phone vetting charged as a flat fee per vetted hire placed",
+  "factory and supplier sourcing, physical sample ordering, and pre-shipment QC coordination for e-commerce and retail brands",
+  "paid-ad wasted-spend recovery and live call-tracked Google/Meta ad account management for high-ticket service businesses",
+  "website ADA/WCAG accessibility compliance remediation and ongoing manual audit accountability for SMBs",
+  "B2B podcast guest booking and trade-press placement brokering via direct host and editor relationships",
+  "wholesale and regional retail shelf-placement outreach and physical sample brokering for independent food and CPG makers",
 ];
 
-/** Free-chatbot fluff that must never slip through in generate mode. */
+// High-margin, AI-proof local/on-site businesses (AI runs acquisition, quoting & follow-up;
+// operator shows up and executes real physical work or local relationships).
+const LOCAL_KINDS = [
+  "on-site founder, clinic, or restaurant video shoot days (show up for 3 hours, film 15 real clips, deliver edited package)",
+  "commercial fleet and luxury mobile detailing recurring contracts for dealerships, service vans, or office parks",
+  "short-term rental (Airbnb/VRBO) co-hosting, live guest operations, and local turnover crew management",
+  "post-construction, move-out, or commercial storefront recurring maintenance and cleaning contracts",
+  "twilight, drone, and 3D real estate media shoot packages for local property brokerages and developers",
+  "commercial solar-panel cleaning or storefront glass recurring maintenance contracts for retail plazas",
+  "sponsor-funded local B2B executive dinners and curated buyer micro-events paid by B2B sponsors",
+  "dead-quote reactivation and missed-call estimate booking desk for local high-ticket trades (roofers, HVAC, dental, medspas)",
+  "commercial pressure washing, awning cleaning, and curb-appeal maintenance retainers for restaurants and strip malls",
+  "event, conference, and wedding same-day behind-the-scenes vertical capture delivered live on location",
+];
+
+/** Strict programmatic blocklist rejecting AI-commodity offers buyers can do themselves in ChatGPT. */
 const BANNED =
-  /google (business|listing|profile|map)|maps (listing|profile)|caption|whatsapp (message|repl)|review repl|facebook (page )?(upkeep|post)|social (media )?post/i;
+  /\b(landing page rebuild|one[- ]page (site|website)|website (rebuild|redesign|setup)|page rebuild|storefront (setup|launch)|gumroad|shopify (setup|launch)|stripe storefront|checklist kit|calculator kit|lead[- ]magnet|notion template|airtable template|pdf kit|copywriting|blog writing|newsletter writing|social media posts?|captions?|content calendar|logo design|brand kit|flyer design|brochure design|menu clean[- ]?up|basic seo audit|chatbot (setup|widget|builder)|review repl(y|ies)|whatsapp template|photo retouch)\b/i;
 
 function pickKinds(kind: IdeaKind, location: string): string[] {
   const isOnlineLoc = /^(online|remote|worldwide|global|anywhere|internet)$/i.test(location.trim());
   const shuffle = (arr: string[]) => [...arr].sort(() => Math.random() - 0.5);
   if (kind === "local") return shuffle(LOCAL_KINDS).slice(0, 3);
   if (kind === "online" || isOnlineLoc) return shuffle(ONLINE_KINDS).slice(0, 3);
-  // "either": crisp mix of local and productized online offers.
-  return shuffle([...shuffle(LOCAL_KINDS).slice(0, 2), ...shuffle(ONLINE_KINDS).slice(0, 2)]).slice(0, 3);
+  // "either": mix of high-margin remote/cash-recovery and on-site execution.
+  return shuffle([...shuffle(ONLINE_KINDS).slice(0, 2), ...shuffle(LOCAL_KINDS).slice(0, 2)]).slice(0, 3);
 }
 
 function makeId(name: string, idx: number): string {
@@ -218,10 +219,10 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
 
   const kindRule =
     kind === "local"
-      ? "Local everyday businesses in or near the founder's town/city."
+      ? "Local on-site execution, physical contracts, or local high-ticket trade operations in or near the founder's city."
       : kind === "online"
-        ? "Online-first productized digital, B2B, agency, or micro-SaaS offers sold remotely."
-        : "Best mix of local small-business offers and productized online/B2B offers suited to the founder.";
+        ? "Remote high-margin cash recovery, live human calling/vetting, accountable operations, compliance, or B2B brokering."
+        : "Best mix of AI-proof remote cash-recovery/accountable ops and local on-site high-ticket businesses suited to the founder.";
 
   const basePrompt =
     mode === "validate"
@@ -242,8 +243,8 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
     const system = mode === "validate" ? basePrompt : basePrompt.replaceAll("{types}", types.map((t) => `- ${t}`).join("\n"));
     const userMsg =
       mode === "validate"
-        ? `Validate and sharpen the founder's idea into 3 concrete, sellable offers as JSON. Be honest with viability scores.`
-        : `Give me 3 concrete business ideas as JSON. Avoid clichés and generic first answers. Variation seed: ${Math.random().toString(36).slice(2, 8)}.`;
+        ? `Stress-test and reposition the founder's idea into 3 AI-proof, high-margin offers as JSON. Every offer must explain concretely in whyNotAi why a buyer cannot just use ChatGPT.`
+        : `Give me 3 real, high-margin, AI-proof business ideas as JSON. Reject every commodity AI task (no web rebuilds, storefront setups, checklists, templates, copywriting, social posts, logos, or chatbots). Variation seed: ${Math.random().toString(36).slice(2, 8)}.`;
 
     const reply = await complete({
       effort: "none",
@@ -262,7 +263,7 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
         mode === "generate"
           ? raw.filter((i) => !BANNED.test(`${i.name} ${i.pitch} ${i.whatTheyGet}`))
           : raw;
-      if (filtered.length < (attempt < 2 ? 3 : 1)) throw new Error("insufficient valid ideas");
+      if (filtered.length < (attempt < 2 ? 3 : 1)) throw new Error("banned or commodity ideas");
 
       return filtered
         .slice(0, 3)
@@ -276,11 +277,14 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
             id: makeId(idea.name, idx),
             name: idea.name.slice(0, 60),
             pitch: idea.pitch.slice(0, 180),
+            whyNotAi:
+              idea.whyNotAi.slice(0, 260) ||
+              "Requires real human execution, direct accountability, and live client follow-through that a chat box cannot deliver.",
             whoBuys: idea.whoBuys.slice(0, 260),
             whatTheyGet: idea.whatTheyGet.slice(0, 360),
             price: idea.price.slice(0, 100),
             currency,
-            whyTheyPay: idea.whyTheyPay.slice(0, 240),
+            whyTheyPay: idea.whyTheyPay.slice(0, 260),
             freeSample: idea.freeSample.slice(0, 340),
             aiWorkflow: idea.aiWorkflow.slice(0, 340),
             whereToFind: idea.whereToFind.slice(0, 260),

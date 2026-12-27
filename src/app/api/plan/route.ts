@@ -1,6 +1,6 @@
-import crypto from "node:crypto";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { launchDepartmentSprint } from "@/lib/ai";
 import { refundSpend, slowly, withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
 import { commit, refresh } from "@/lib/data";
@@ -10,7 +10,7 @@ import { CURRENCIES } from "@/lib/money";
 import { writeNextWave, writePlan } from "@/lib/plan";
 import { claimSlug, readVisits } from "@/lib/public";
 import { checkSite } from "@/lib/site-check";
-import { emptyState, type BusinessIdea, type Mode, type Quote } from "@/lib/state";
+import { emptyState, type BusinessIdea, type Mode } from "@/lib/state";
 import { getState, save } from "@/lib/store";
 import { view } from "@/lib/view";
 
@@ -18,6 +18,7 @@ const ideaSchema = z.object({
   id: z.string().max(80).default("idea"),
   name: z.string().max(120),
   pitch: z.string().max(300).default(""),
+  whyNotAi: z.string().max(400).optional(),
   whoBuys: z.string().max(400).default(""),
   whatTheyGet: z.string().max(500).default(""),
   price: z.string().max(140).default(""),
@@ -67,7 +68,18 @@ const body = z
 
 const VALID_CURRENCIES = new Set<string>(CURRENCIES);
 
-/** Generates a Start launch plan, a Scale growth plan, or the next wave of 5 moves. */
+function resolveOrigin(req: NextRequest): string {
+  const envUrl =
+    process.env.CONTEXT === "production" ? process.env.URL : process.env.DEPLOY_PRIME_URL || process.env.URL;
+  if (envUrl) {
+    try {
+      return new URL(envUrl).origin;
+    } catch {}
+  }
+  return req.nextUrl.origin;
+}
+
+/** Generates a Start launch plan or Scale growth plan, auto-launches the 4-department kickoff sprint, or writes the next wave of 5 moves. */
 export const POST = withUser(async (req, user) => {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
@@ -79,6 +91,7 @@ export const POST = withUser(async (req, user) => {
 
   const input = parsed.data;
   const current = getState();
+  const origin = resolveOrigin(req);
 
   if (input.nextWave) {
     if (!current.business) {
@@ -148,29 +161,6 @@ export const POST = withUser(async (req, user) => {
       const currency = plan.currency && VALID_CURRENCIES.has(plan.currency) ? plan.currency : state.currency;
       const now = new Date().toISOString();
 
-      // Seed 1 draft starter quote in Start mode if the user doesn't have any quotes yet.
-      let nextQuotes: Quote[] = quotes;
-      if (mode === "start" && quotes.length === 0 && plan.starterQuote && plan.starterQuote.lines.length > 0) {
-        const seeded: Quote = {
-          id: crypto.randomUUID(),
-          customerId: customers[0]?.id ?? "",
-          title: plan.starterQuote.title.slice(0, 120),
-          intro: plan.starterQuote.intro.slice(0, 1500),
-          lines: plan.starterQuote.lines.slice(0, 6).map((l) => ({
-            id: crypto.randomUUID(),
-            text: l.label.slice(0, 300),
-            qty: 1,
-            price: Math.max(0, l.amount),
-          })),
-          note: "",
-          currency,
-          status: "draft",
-          createdAt: now,
-          updatedAt: now,
-        };
-        nextQuotes = [seeded];
-      }
-
       // Preserve site.history when re-scanning the same URL/host in Scale mode.
       const sameSite = Boolean(
         site && state.site && (state.site.url === site.check.url || state.site.host === site.check.host)
@@ -190,12 +180,12 @@ export const POST = withUser(async (req, user) => {
         billing,
         usage,
         customers,
-        quotes: nextQuotes,
+        quotes,
         visits,
         currency,
         business: plan.business,
         fixes: plan.fixes,
-        // A page that is already live stays untouched.
+        // A page that is already live stays untouched; otherwise Sam's kickoff sprint publishes it automatically.
         page: state.page?.published
           ? state.page
           : { ...plan.page, slug, contact: state.page?.contact ?? "", published: false },
@@ -204,6 +194,15 @@ export const POST = withUser(async (req, user) => {
 
       save();
       await commit();
+
+      // Automatically launch all 4 departments (Sam, Marcus -> Maya, Elena) toward first dollar.
+      // Included in onboarding — no extra action charge.
+      try {
+        await launchDepartmentSprint(origin, "kickoff");
+      } catch (err) {
+        console.error("Kickoff department sprint failed to launch:", err);
+      }
+
       return view(user, await readVisits(user.id));
     } catch (err) {
       await refundSpend();

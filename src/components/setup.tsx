@@ -215,7 +215,7 @@ export function Setup() {
                 >
                   <div>
                     <span className="font-display block text-3xl md:text-5xl">Start a new business</span>
-                    <span className="mt-1.5 block text-base text-label">Pick a scored idea or sharpen your own — get an offer page, first leads, and outreach.</span>
+                    <span className="mt-1.5 block text-base text-label">Pick an AI-proof idea or sharpen your own — your 4 AI departments immediately publish your offer page, find real buyers, draft pitches, and build your first quote.</span>
                   </div>
                   <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
                 </button>
@@ -226,7 +226,7 @@ export function Setup() {
                 >
                   <div>
                     <span className="font-display block text-3xl md:text-5xl">Scale an existing business</span>
-                    <span className="mt-1.5 block text-base text-label">Audit your website or describe what you sell to get a five-move growth plan.</span>
+                    <span className="mt-1.5 block text-base text-label">Audit your site or describe what you sell — your 4 AI departments go to work automatically on your offer page, real buyer leads, outreach, and quotes.</span>
                   </div>
                   <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
                 </button>
@@ -259,7 +259,7 @@ export function Setup() {
                     className="mt-8 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
                     value={customIdea}
                     onChange={(e) => setCustomIdea(e.target.value)}
-                    placeholder="Productized landing page redesigns and WhatsApp booking setup for independent clinics, $600 flat."
+                    placeholder="Dead-quote reactivation and estimate booking desk for local roofing companies — $1,500/mo plus a cut of recovered jobs."
                   />
                   <div className="mt-6 grid gap-4 sm:grid-cols-2">
                     <label className="label">City or “Online” (optional)
@@ -272,7 +272,7 @@ export function Setup() {
                 </>
               ) : (
                 <>
-                  <p className="mt-3 text-label">We&rsquo;ll design three real, high-margin ideas you can sell this week — local, online, or either.</p>
+                  <p className="mt-3 text-label">We&rsquo;ll design three real, high-margin businesses buyers can&rsquo;t replace with ChatGPT — local, online, or either.</p>
                   <div className="mt-7 flex flex-wrap gap-2" role="group" aria-label="Business format">
                     {([["either", "Online or local"], ["online", "Online / remote"], ["local", "Local service"]] as const).map(([val, label]) => (
                       <button key={val} type="button" aria-pressed={kind === val} className={`btn !py-2 !text-xs ${kind === val ? "btn-accent" : "btn-quiet"}`} onClick={() => setKind(val)}>
@@ -289,7 +289,7 @@ export function Setup() {
                     </label>
                   </div>
                   <label className="label mt-4">Skills, background, or niche you like (optional)
-                    <input maxLength={240} className="field mt-1.5" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="Video, design, AI automation, fitness, hospitality…" />
+                    <input maxLength={240} className="field mt-1.5" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="B2B sales, video shoots, operations, compliance, local trades…" />
                   </label>
                 </>
               )}
@@ -318,7 +318,7 @@ export function Setup() {
           {step === "start-ideas" && (
             <motion.div key="start-ideas" {...slide}>
               <h1 className="text-4xl md:text-6xl">Pick one to launch</h1>
-              <p className="mt-2 text-label">{location ? `Built for ${location}. ` : ""}Ratings are the AI&rsquo;s own estimate, not a promise.</p>
+              <p className="mt-2 text-label">{location ? `Built for ${location}. ` : ""}Every idea passes a &ldquo;why can&rsquo;t they just use ChatGPT?&rdquo; filter. Pick one to deploy all 4 departments.</p>
 
               <div className="mt-6 space-y-4">
                 {ideas.map((idea, i) => {
@@ -338,6 +338,11 @@ export function Setup() {
                       </div>
                       <p className="mt-4 text-lg">{idea.pitch}</p>
                       <p className="mt-2 font-medium text-accent">{idea.price}</p>
+                      {idea.whyNotAi && (
+                        <p className="mt-3 border-t border-line pt-3 text-sm text-label">
+                          <span className="font-medium text-ink">Why they pay you, not AI:</span> {idea.whyNotAi}
+                        </p>
+                      )}
                       <p className="mt-2 text-sm text-muted">Risk: {idea.risk}</p>
                       {isOpen && (
                         <dl className="mt-4 space-y-3 border-t border-line pt-4 text-sm">
@@ -446,7 +451,7 @@ export function Setup() {
               <p className="mt-3 text-sm text-label">{mode === "start" ? "Optional — helps us tailor your first five launch moves." : "A website can’t tell us this, and it shapes your plan the most."}</p>
               {error && <p className="bad mt-5" role="alert">{error}</p>}
               <div className="mt-8 flex flex-wrap items-center gap-6">
-                <button className="btn btn-accent !px-7 !py-4 !text-base">{error ? "Try again" : mode === "start" ? "Build my launch plan" : "Make my plan"} <ArrowRight className="h-4 w-4" /></button>
+                <button className="btn btn-accent !px-7 !py-4 !text-base">{error ? "Try again" : "Launch my 4 departments"} <ArrowRight className="h-4 w-4" /></button>
                 <button type="button" className={link} onClick={() => { setError(""); setStep("goal"); }}>Back</button>
               </div>
             </motion.form>
@@ -455,18 +460,19 @@ export function Setup() {
           {step === "writing" && (
             <motion.div key="writing" {...slide} className="flex flex-col items-center text-center" role="status">
               <div className="scale-[2]"><ThinkingOrb state={mode === "start" || noSite ? "solving" : "searching"} size={64} theme={theme} /></div>
-              <h1 className="mt-14 text-4xl md:text-6xl">{mode === "start" ? "Building your launch blueprint" : "Writing your plan"}</h1>
+              <h1 className="mt-14 text-4xl md:text-6xl">Launching your 4 departments</h1>
               <div className="mt-6">
                 <ThinkingLoader
-                  phases={
-                    mode === "start"
-                      ? ["Sharpening your offer & pricing", "Drafting your live offer page", "Choosing your first five launch moves", "Preparing your starter quote"]
-                      : [noSite ? "Reading what you wrote" : `Reading ${url}`, "Looking at your market", "Choosing five moves", "Drafting your page"]
-                  }
+                  phases={[
+                    "Publishing your live offer page",
+                    "Finding real verified buyers",
+                    "Drafting personalized pitches",
+                    "Building your first priced quote",
+                  ]}
                   interval={4000}
                 />
               </div>
-              <p className="mt-6 text-sm text-label">Usually under a minute.</p>
+              <p className="mt-6 max-w-md text-sm text-label">Sam, Marcus, Maya, and Elena are going to work automatically — usually under a minute.</p>
             </motion.div>
           )}
         </AnimatePresence>

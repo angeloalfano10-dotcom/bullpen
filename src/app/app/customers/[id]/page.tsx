@@ -124,15 +124,26 @@ export default function CustomerPage() {
 /** Maya drafts, you change it and send it from your own email or phone. Then it is kept in the history. */
 function Composer({ c }: { c: Customer }) {
   const { act, reload } = useApp();
-  const [channel, setChannel] = React.useState<Channel>(() => (!c.email && c.phone ? "whatsapp" : "email"));
+  const [channel, setChannel] = React.useState<Channel>(() => c.draftMessage?.channel ?? (!c.email && c.phone ? "whatsapp" : "email"));
   const [intent, setIntent] = React.useState<Intent | "">("");
   const [wish, setWish] = React.useState("");
-  const [draft, setDraft] = React.useState<{ subject: string; body: string } | null>(null);
+  const [draft, setDraft] = React.useState<{ subject: string; body: string } | null>(() =>
+    c.draftMessage ? { subject: c.draftMessage.subject ?? "", body: c.draftMessage.body } : null
+  );
+  const [autoDrafted, setAutoDrafted] = React.useState(() => Boolean(c.draftMessage));
   const [busy, setBusy] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState("");
   const first = c.log.every((l) => !l.text.startsWith("You wrote:"));
   const due = c.followUp && c.followUp <= day();
+
+  // If Maya finishes drafting in the background while the page is open, load it automatically.
+  React.useEffect(() => {
+    if (!c.draftMessage || draft) return;
+    setChannel(c.draftMessage.channel);
+    setDraft({ subject: c.draftMessage.subject ?? "", body: c.draftMessage.body });
+    setAutoDrafted(true);
+  }, [c.draftMessage, draft]);
 
   const write = async (chosenIntent?: Intent) => {
     const activeIntent = chosenIntent ?? (intent || undefined);
@@ -142,6 +153,7 @@ function Composer({ c }: { c: Customer }) {
       const payload: Record<string, unknown> = { type: "message", customer: c.id, wish, channel };
       if (activeIntent) payload.intent = activeIntent;
       setDraft(await request<{ subject: string; body: string }>("/api/write", payload));
+      setAutoDrafted(false);
       void reload();
     } catch (err) {
       setError((err as Error).message);
@@ -155,6 +167,7 @@ function Composer({ c }: { c: Customer }) {
     const ok = await act({ type: "contacted", id: c.id, text: draft.body.slice(0, 3000) });
     if (ok) {
       setDraft(null);
+      setAutoDrafted(false);
       setWish("");
       setIntent("");
     }
@@ -213,6 +226,7 @@ function Composer({ c }: { c: Customer }) {
       ) : (
         <AnimatePresence>
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
+            {autoDrafted && <p className="mb-3 text-sm text-accent">Drafted automatically by Maya — ready to send</p>}
             {(channel === "email" || draft.subject) && (
               <input className="field font-medium" aria-label="Subject" value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
             )}
@@ -224,7 +238,7 @@ function Composer({ c }: { c: Customer }) {
               <button className="btn btn-quiet" onClick={async () => { await navigator.clipboard.writeText(draft.body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}</button>
               <button className="btn btn-accent sm:ml-auto" disabled={busy} onClick={markSent}><Check className="h-4 w-4" /> {busy ? "Saving…" : "I sent it"}</button>
             </div>
-            <p className="mt-3 text-sm text-muted">It goes from your own email or phone. Once you press &ldquo;I sent it&rdquo;, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => setDraft(null)}>Start over</button></p>
+            <p className="mt-3 text-sm text-muted">It goes from your own email or phone. Once you press &ldquo;I sent it&rdquo;, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => { setDraft(null); setAutoDrafted(false); }}>Start over</button></p>
           </motion.div>
         </AnimatePresence>
       )}

@@ -1,11 +1,26 @@
 // Three-way merge: keep what "mine" changed since "base", on top of "theirs".
+// Hardened for 4 parallel department background jobs updating tasks, page, customers, quotes & sprint concurrently.
 
 /** Running totals: two changes at once must both count. */
 const COUNTERS = new Set(["count"]);
 
+const TASK_RANK: Record<string, number> = {
+  proposed: 0,
+  queued: 1,
+  running: 2,
+  failed: 3,
+  done: 4,
+};
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const hasIds = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.id === "string");
+const isTaskObj = (v: unknown): v is Record<string, unknown> & { status: string; agent: string } =>
+  isObject(v) && typeof v.status === "string" && typeof v.agent === "string" && typeof v.brief === "string";
+
+function cleanObject(entries: [string, unknown][]): Record<string, unknown> {
+  return Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+}
 
 export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): unknown {
   if (same(mine, base)) return theirs;
@@ -22,9 +37,26 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): 
     return { month: mine.month, count };
   }
 
+  // Keep the newer sprint if two sprints raced, never blend fields from two different sprints.
+  if (key === "sprint" && isObject(mine) && isObject(theirs) && mine.id !== theirs.id) {
+    const mAt = typeof mine.startedAt === "string" ? mine.startedAt : "";
+    const tAt = typeof theirs.startedAt === "string" ? theirs.startedAt : "";
+    return mAt >= tAt ? mine : theirs;
+  }
+
+  // For concurrent updates to the same task, never let an earlier/failed state overwrite a completed ("done") task.
+  if (isTaskObj(mine) && isTaskObj(theirs)) {
+    const mRank = TASK_RANK[mine.status] ?? 0;
+    const tRank = TASK_RANK[theirs.status] ?? 0;
+    if (mine.status === "done" && theirs.status !== "done") return mine;
+    if (theirs.status === "done" && mine.status !== "done") return theirs;
+    if (mRank !== tRank) return mRank > tRank ? mine : theirs;
+  }
+
   if (typeof base === "number" && typeof mine === "number" && typeof theirs === "number" && COUNTERS.has(key)) {
     return Math.max(0, theirs + (mine - base));
   }
+
   if (hasIds(mine) && hasIds(theirs)) {
     const before = new Map((hasIds(base) ? base : []).map((x) => [x.id, x]));
     const ours = new Map(mine.map((x) => [x.id, x]));
@@ -36,10 +68,12 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): 
     // Lists are newest-first or oldest-first; put new entries at whichever end they were added.
     return added.length && mine[0] === added[0] ? [...added, ...kept] : [...kept, ...added];
   }
+
   if (isObject(mine) && isObject(theirs)) {
     const before = isObject(base) ? base : {};
     const keys = new Set([...Object.keys(mine), ...Object.keys(theirs)]);
-    return Object.fromEntries([...keys].map((k) => [k, merge(before[k], mine[k], theirs[k], k)]));
+    return cleanObject([...keys].map((k) => [k, merge(before[k], mine[k], theirs[k], k)]));
   }
+
   return mine;
 }

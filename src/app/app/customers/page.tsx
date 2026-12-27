@@ -30,7 +30,7 @@ export default function Customers() {
   const today = day();
   const list = state.customers
     .filter((c) => (looking ? `${c.name} ${c.email} ${c.phone} ${c.need}`.toLowerCase().includes(looking) : viewOf(c) === show))
-    .sort((a, b) => (a.followUp ?? "9").localeCompare(b.followUp ?? "9"));
+    .sort((a, b) => (a.followUp ?? "9").localeCompare(b.followUp ?? "9") || Number(Boolean(b.draftMessage)) - Number(Boolean(a.draftMessage)));
 
   return (
     <>
@@ -66,7 +66,17 @@ export default function Customers() {
             {list.slice(0, limit).map((c, i) => (
               <motion.li key={c.id} {...enter(Math.min(i, 10))} className="border-b border-line">
                 <Link href={`/app/customers/${c.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-6 py-4 transition-[padding] duration-300 hover:pl-2 md:grid-cols-[1fr_7rem_7rem]">
-                  <span className="min-w-0"><span className="block truncate text-lg">{c.name}</span><span className="block truncate text-sm text-muted">{c.need || c.email || c.phone || "No details yet"}</span></span>
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-lg">{c.name}</span>
+                      {c.draftMessage && (
+                        <span className="shrink-0 rounded border border-accent/40 px-1.5 py-0.5 text-[11px] font-medium text-accent">
+                          Pitch ready
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-sm text-muted">{c.need || c.email || c.phone || "No details yet"}</span>
+                  </span>
                   <span className="text-right text-sm md:text-left"><span className={c.stage === "new" && c.source === "page" ? "text-accent" : ""}>{STAGE[c.stage]}</span>{c.followUp && <span className={`block ${c.followUp <= today ? "text-accent" : "text-muted"}`}>{c.followUp <= today ? "Due now" : niceDay(c.followUp)}</span>}</span>
                   <span className="hidden text-right tabular-nums md:block">{c.value ? money(c.value, state.currency) : ""}</span>
                 </Link>
