@@ -18,3 +18,14 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     </button>
   );
 }
+
+const watch = (changed: () => void) => {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+};
+
+/** The theme in use, for effects that need to be told. */
+export function useTheme(): "light" | "dark" {
+  return React.useSyncExternalStore(watch, () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"), () => "dark");
+}

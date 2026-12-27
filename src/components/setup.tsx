@@ -1,79 +1,51 @@
 "use client";
 
-// First run: say where you live, get three new ideas with a rating each, pick one.
+// First run, two questions: which business, and what do you want more of? Then the plan is written.
 import * as React from "react";
-import { motion } from "motion/react";
-import type { Idea } from "@/lib/ideas";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowRight } from "lucide-react";
+import { ThinkingOrb } from "thinking-orbs";
 import type { View } from "@/lib/view";
+import { GOALS, SAVED_SITE } from "@/lib/goals";
 import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
-import { enter } from "./fx";
-import { ThemeToggle } from "./theme";
+import { ThemeToggle, useTheme } from "./theme";
 
-const SAVED = "bullpen-ideas";
-const SEEN = "bullpen-seen";
-
-const seen = (): string[] => {
-  try {
-    return JSON.parse(localStorage.getItem(SEEN) || "[]");
-  } catch {
-    return [];
-  }
-};
+const slide = { initial: { opacity: 0, y: 30 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -30 }, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as const } };
 
 export function Setup() {
   const { setState } = useApp();
-  const [town, setTown] = React.useState("");
-  const [country, setCountry] = React.useState("");
-  const [interest, setInterest] = React.useState("");
-  const [ideas, setIdeas] = React.useState<Idea[]>([]);
-  const [open, setOpen] = React.useState("");
-  const [busy, setBusy] = React.useState<"" | "start" | "write">("");
+  const theme = useTheme();
+  const [step, setStep] = React.useState<"business" | "goal" | "writing">("business");
+  const [noSite, setNoSite] = React.useState(false);
+  const [url, setUrl] = React.useState("");
+  const [about, setAbout] = React.useState("");
   const [error, setError] = React.useState("");
 
-  // Keep the ideas through a refresh, so it doesn't cost another go.
+  // Already checked on the front page? Go straight to the second question.
   React.useEffect(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(SAVED) || "null");
-      if (saved) (setTown(saved.town), setCountry(saved.country), setInterest(saved.interest), setIdeas(saved.ideas));
-    } catch {}
+    const saved = localStorage.getItem(SAVED_SITE);
+    if (saved) (setUrl(saved), setStep("goal"));
   }, []);
 
-  const write = async (event?: React.FormEvent) => {
-    event?.preventDefault();
-    setBusy("write");
+  const write = async (goal: string) => {
+    setStep("writing");
     setError("");
     try {
-      const result = await request<{ ideas: Idea[] }>("/api/ideas", { town, country, interest, avoid: seen() });
-      localStorage.setItem(SEEN, JSON.stringify([...seen(), ...result.ideas.map((i) => i.name.slice(0, 60))].slice(-60)));
-      setIdeas(result.ideas);
-      setOpen("");
-      sessionStorage.setItem(SAVED, JSON.stringify({ town, country, interest, ideas: result.ideas }));
+      const next = await request<View>("/api/plan", noSite ? { about, goal } : { url, goal });
+      localStorage.removeItem(SAVED_SITE);
+      setState(next);
       window.scrollTo(0, 0);
     } catch (err) {
       setError((err as Error).message);
-    }
-    setBusy("");
-  };
-
-  const choose = async (idea: Idea) => {
-    setBusy("start");
-    setError("");
-    try {
-      setState(await request<View>("/api/setup", { idea, town, country }));
-      sessionStorage.removeItem(SAVED);
-      window.scrollTo(0, 0);
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy("");
+      setStep("business");
     }
   };
 
-  const link = "cursor-pointer underline underline-offset-4 hover:text-ink";
-  const loader = busy === "write" && <div className="mt-6 flex justify-center"><ThinkingLoader phases={["Looking at your area", "Thinking of ideas", "Throwing out weak ones", "Rating the best three"]} interval={5000} /></div>;
+  const link = "cursor-pointer text-sm text-label underline underline-offset-4 hover:text-ink";
 
   return (
-    <main className="flex min-h-dvh flex-col px-5 py-6">
+    <main className="flex min-h-dvh flex-col px-5 py-6 md:px-10">
       <header className="flex items-center justify-between">
         <p className="font-display text-3xl">Bullpen</p>
         <div className="flex gap-2">
@@ -82,52 +54,51 @@ export function Setup() {
         </div>
       </header>
 
-      {ideas.length === 0 ? (
-        <form onSubmit={write} className="m-auto w-full max-w-sm py-10">
-          <h1 className="text-center text-4xl">Where do you live?</h1>
-          <p className="mt-2 text-center text-muted">Your ideas are made for the businesses around you.</p>
-          <label className="label mt-7">Town or city<input autoFocus required maxLength={80} autoComplete="address-level2" className="field mt-1.5" value={town} onChange={(e) => setTown(e.target.value)} /></label>
-          <label className="label mt-4">Country<input required maxLength={80} autoComplete="country-name" className="field mt-1.5" value={country} onChange={(e) => setCountry(e.target.value)} /></label>
-          <label className="label mt-4">Something you like (optional)<input maxLength={200} className="field mt-1.5" value={interest} onChange={(e) => setInterest(e.target.value)} placeholder="Food, cars, football…" /></label>
-          <button className="btn mt-6 w-full !py-4 !text-base" disabled={Boolean(busy)}>Get my 3 ideas</button>
-          {loader}
-          {error && <p className="bad mt-5" role="alert">{error}</p>}
-        </form>
-      ) : (
-        <div className="mx-auto w-full max-w-xl py-10">
-          <h1 className="text-center text-4xl">Pick one</h1>
-          <p className="mt-2 text-center text-muted">For {town}. Ratings are the AI&rsquo;s own estimate, not a promise.</p>
-          {ideas.map((idea, i) => (
-            <motion.article key={idea.name} {...enter(i * 2)} className="card mt-4 p-6">
-              <div className="flex items-start justify-between gap-4">
-                <h2 className="text-3xl">{idea.name}</h2>
-                <p className="shrink-0 text-right"><span className="font-display text-4xl">{idea.viability}</span><span className="text-muted">/10</span><span className="block text-xs text-muted">viability</span></p>
-              </div>
-              <div className="mt-2 h-px bg-line"><motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${idea.viability * 10}%` }} transition={{ duration: 0.9, delay: 0.2 }} /></div>
-              <p className="mt-4 text-lg">{idea.pitch}</p>
-              <p className="mt-2">{idea.price}</p>
-              <p className="mt-2 text-sm text-muted">Risk: {idea.risk}</p>
-              {open === idea.name && (
-                <dl className="mt-4 space-y-3 border-t border-line pt-4 text-sm">
-                  {([["Who buys", idea.whoBuys], ["What they get", idea.whatTheyGet], ["Free sample to make", idea.freeSample], ["Message to send", idea.messageToSend], ["First 60 days", idea.sixtyDayPath]] as const).map(([term, value]) => (
-                    <div key={term}><dt className="font-medium">{term}</dt><dd className="text-muted">{value}</dd></div>
-                  ))}
-                </dl>
+      <div className="m-auto w-full max-w-3xl py-12">
+        <AnimatePresence mode="wait" initial={false}>
+          {step === "business" && (
+            <motion.form key={noSite ? "about" : "url"} {...slide} onSubmit={(e) => { e.preventDefault(); setError(""); setStep("goal"); }}>
+              <h1 className="text-5xl leading-[0.95] md:text-8xl">{noSite ? "Tell us about it" : "What’s your website?"}</h1>
+              {noSite ? (
+                <textarea autoFocus required minLength={10} maxLength={1500} rows={4} aria-label="Your business" className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
+                  value={about} onChange={(e) => setAbout(e.target.value)} placeholder="I clean ovens in Leeds for £60. I get most jobs from friends of friends." />
+              ) : (
+                <input autoFocus required maxLength={300} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Your website address" className="mt-10 w-full border-b border-strong bg-transparent pb-3 text-2xl outline-none placeholder:text-muted focus:border-accent md:text-4xl"
+                  value={url} onChange={(e) => setUrl(e.target.value)} placeholder="yourbusiness.com" />
               )}
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button className="btn" disabled={Boolean(busy)} onClick={() => choose(idea)}>Start this one</button>
-                <button className={`text-sm text-muted ${link}`} aria-expanded={open === idea.name} onClick={() => setOpen(open === idea.name ? "" : idea.name)}>{open === idea.name ? "Less" : "How it works"}</button>
+              {noSite && <p className="mt-3 text-sm text-label">What you sell, what you charge and who buys. A new idea works too.</p>}
+              {error && <p className="bad mt-5" role="alert">{error}</p>}
+              <div className="mt-8 flex flex-wrap items-center gap-6">
+                <button className="btn btn-accent !px-7 !py-4 !text-base">Next <ArrowRight className="h-4 w-4" /></button>
+                <button type="button" className={link} onClick={() => { setNoSite(!noSite); setError(""); }}>{noSite ? "Use my website instead" : "I don’t have a website"}</button>
               </div>
-            </motion.article>
-          ))}
-          <div className="mt-6 flex flex-wrap justify-center gap-4 text-sm text-muted">
-            <button className={link} disabled={Boolean(busy)} onClick={() => write()}>Give me 3 different ones</button>
-            <button className={link} onClick={() => { setIdeas([]); sessionStorage.removeItem(SAVED); }}>Change my town</button>
-          </div>
-          {loader}
-          {error && <p className="bad mt-5" role="alert">{error}</p>}
-        </div>
-      )}
+            </motion.form>
+          )}
+
+          {step === "goal" && (
+            <motion.div key="goal" {...slide}>
+              <h1 className="text-5xl leading-[0.95] md:text-8xl">What do you want most?</h1>
+              <div className="mt-10 border-t border-strong">
+                {GOALS.map((goal) => (
+                  <button key={goal} onClick={() => write(goal)} className="group flex w-full cursor-pointer items-center justify-between border-b border-strong py-6 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4">
+                    <span className="font-display text-3xl md:text-4xl">{goal}</span><ArrowRight className="h-6 w-6 transition-transform duration-300 group-hover:translate-x-1" />
+                  </button>
+                ))}
+              </div>
+              <button className={`mt-6 ${link}`} onClick={() => setStep("business")}>{noSite ? "Change what I wrote" : `Not ${url}?`}</button>
+            </motion.div>
+          )}
+
+          {step === "writing" && (
+            <motion.div key="writing" {...slide} className="flex flex-col items-center text-center" role="status">
+              <div className="scale-[2]"><ThinkingOrb state={noSite ? "solving" : "searching"} size={64} theme={theme} /></div>
+              <h1 className="mt-14 text-4xl md:text-6xl">Writing your plan</h1>
+              <div className="mt-6"><ThinkingLoader phases={[noSite ? "Reading what you wrote" : `Reading ${url}`, "Looking for what’s in the way", "Choosing five fixes", "Drafting your new page"]} interval={4000} /></div>
+              <p className="mt-6 text-sm text-label">Usually under a minute.</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </main>
   );
 }

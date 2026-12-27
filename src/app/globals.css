@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Ink and paper, light or dark. No accent colour: hierarchy comes from type, space and hairlines. */
+/* Ink and paper, light or dark. Blue marks what is live, right or moving; nothing else uses it. */
 @theme {
   --color-night: #0f0e0d;
   --color-surface: rgb(24 23 21 / 0.72);
@@ -8,7 +8,8 @@
   --color-muted: #aaa69f;
   --color-line: rgb(247 245 242 / 0.13);
   --color-strong: rgb(247 245 242 / 0.3);
-  --color-label: #c9c5bf;
+  --color-label: #d3d1cf;
+  --color-accent: #93a7ff;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-serif), Georgia, serif;
 }
@@ -23,15 +24,17 @@ html[data-theme="light"] {
   --color-line: rgb(18 17 15 / 0.13);
   --color-strong: rgb(18 17 15 / 0.34);
   --color-label: #3d3a35;
+  --color-accent: #2b41d8;
 }
 /* Shown until the shader is ready, and in browsers without WebGPU. */
 .backdrop { background: radial-gradient(90% 70% at 15% 0%, color-mix(in srgb, var(--color-ink) 9%, transparent), transparent 70%), radial-gradient(80% 60% at 95% 100%, color-mix(in srgb, var(--color-ink) 7%, transparent), transparent 70%), var(--color-night); }
+.backdrop-vivid { background: radial-gradient(55% 90% at 62% 100%, color-mix(in srgb, #3f56e8 60%, transparent), transparent 75%), radial-gradient(45% 60% at 0% 80%, color-mix(in srgb, #3f56e8 35%, transparent), transparent 75%), var(--color-night); }
 .theme-sun { display: block; } .theme-moon { display: none; }
 html[data-theme="light"] .theme-sun { display: none; } html[data-theme="light"] .theme-moon { display: block; }
 body { background: var(--color-night); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, .font-display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.022em; }
 :focus-visible { outline: 1px solid var(--color-ink); outline-offset: 3px; }
-::selection { background: var(--color-ink); color: var(--color-night); }
+::selection { background: var(--color-accent); color: var(--color-night); }
 * { scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; }
 
 @layer components {
@@ -41,6 +44,8 @@ h1, h2, h3, .font-display { font-family: var(--font-display); font-weight: 400; 
   .btn:hover svg.lucide-arrow-right { transform: translateX(4px); }
   .btn:active { opacity: 0.8; }
   .btn:disabled { cursor: not-allowed; opacity: 0.35; }
+  .btn-accent { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-night); }
+  .btn-accent:hover { background: color-mix(in srgb, var(--color-accent) 85%, var(--color-ink)); }
   .btn-quiet { background: transparent; color: var(--color-ink); border-color: var(--color-line); }
   .btn-quiet:hover { background: var(--color-surface); border-color: var(--color-strong); }
 

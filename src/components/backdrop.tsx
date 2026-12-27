@@ -6,7 +6,7 @@
 import * as React from "react";
 
 const SHADER = `
-struct Params { time: f32, aspect: f32, dark: f32, pad: f32, pointer: vec2f }
+struct Params { time: f32, aspect: f32, dark: f32, vivid: f32, pointer: vec2f }
 @group(0) @binding(0) var<uniform> params: Params;
 
 fn hash(p: vec2f) -> f32 {
@@ -42,15 +42,17 @@ fn height(p: vec2f, t: f32) -> f32 {
   let lit = clamp(dot(n, l), 0.0, 1.0);
   let sheen = pow(clamp(dot(n, normalize(l + vec3f(0.0, 0.0, 1.0))), 0.0, 1.0), 18.0);
 
-  let night = vec3f(0.045, 0.043, 0.040) + vec3f(0.180, 0.174, 0.166) * pow(lit, 2.6) + vec3f(0.130, 0.127, 0.121) * sheen;
-  let day = vec3f(0.885, 0.872, 0.848) + vec3f(0.095, 0.097, 0.100) * lit + vec3f(0.030) * sheen;
+  // Blue silk on the front page, quieter behind the working screens.
+  let v = params.vivid;
+  let night = vec3f(0.036, 0.037, 0.046) + mix(vec3f(0.120, 0.124, 0.150), vec3f(0.120, 0.165, 0.500), v) * pow(lit, 2.4) + mix(vec3f(0.070, 0.074, 0.100), vec3f(0.200, 0.235, 0.400), v) * sheen;
+  let day = mix(vec3f(0.880, 0.876, 0.872), vec3f(0.700, 0.755, 0.965), v) + mix(vec3f(0.090, 0.092, 0.098), vec3f(0.255, 0.215, 0.030), v) * smoothstep(0.1, 0.95, lit) + vec3f(0.030) * sheen;
   var color = mix(day, night, params.dark);
   color += (hash(uv * 1931.7 + fract(params.time)) - 0.5) * 0.022;
   return vec4f(color, 1.0);
 }
 `;
 
-export function Backdrop() {
+export function Backdrop({ vivid = 0.45 }: { vivid?: number }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
 
   React.useEffect(() => {
@@ -77,7 +79,7 @@ export function Backdrop() {
         const isDark = () => (document.documentElement.dataset.theme === "light" ? 0 : 1);
         const eased = Ola({ x: 0.5, y: 0.4 }, 1200);
         const tone = Ola({ dark: isDark() }, 500);
-        const values = () => ({ time: clock.time, aspect: canvas.clientWidth / canvas.clientHeight, dark: tone.dark, pad: 0, pointer: [eased.x, eased.y] });
+        const values = () => ({ time: clock.time, aspect: canvas.clientWidth / canvas.clientHeight, dark: tone.dark, vivid, pointer: [eased.x, eased.y] });
         const clock = vgpu.clock(gpu);
         const folds = vgpu.effect(gpu, prepareShader(SHADER), { set: { params: values() } });
         const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -117,10 +119,10 @@ export function Backdrop() {
       removeEventListener("pointermove", light);
       stop();
     };
-  }, []);
+  }, [vivid]);
 
   return (
-    <div aria-hidden className="backdrop pointer-events-none fixed inset-0 -z-10">
+    <div aria-hidden className={`backdrop ${vivid === 1 ? "backdrop-vivid" : ""} pointer-events-none fixed inset-0 -z-10`}>
       <canvas ref={ref} className="h-full w-full opacity-0 transition-opacity duration-1000 data-[ready]:opacity-100" />
     </div>
   );

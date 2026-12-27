@@ -61,7 +61,7 @@ export default function AccountPage() {
       </motion.section>
 
       <button className="cursor-pointer pt-6 text-sm text-muted underline"
-        onClick={() => confirm("Delete your idea, chats, work, page and signups? This cannot be undone. A paid plan is not cancelled by this.") && act({ type: "reset" })}>
+        onClick={() => confirm("Delete your plan, chats, work, page and signups? This cannot be undone. A paid plan is not cancelled by this.") && act({ type: "reset" })}>
         Delete my work
       </button>
     </div>

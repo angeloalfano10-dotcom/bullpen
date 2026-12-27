@@ -1,24 +1,30 @@
-// Everything the app saves for one person: their business, tasks, chat, page and plan.
+// Everything the app saves for one person: their business, plan, tasks, chat and page.
+import type { SiteCheck } from "./site-check";
+
 export type AgentId = "elena" | "marcus" | "sam" | "maya";
 
 export interface Business {
   name: string;
   pitch: string;
   offer: string;
-  /** The details that came with a suggested idea. */
-  price?: string;
-  town?: string;
-  country?: string;
-  whoBuys?: string;
-  whatTheyGet?: string;
-  whyTheyPay?: string;
-  freeSample?: string;
-  aiWorkflow?: string;
-  whereToFind?: string;
-  messageToSend?: string;
-  sixtyDayPath?: string;
-  risk?: string;
-  viability?: number;
+  customers?: string;
+  /** The one thing holding it back. */
+  problem?: string;
+  goal?: string;
+}
+
+/** One change in the growth plan. */
+export interface Fix {
+  id: string;
+  title: string;
+  why: string;
+  /** What we noticed that proves it. */
+  seen: string;
+  /** The finished thing the owner receives. */
+  get: string;
+  kind: "page" | "graphic" | "work";
+  agent: AgentId;
+  brief: string;
 }
 
 export interface Task {
@@ -27,8 +33,8 @@ export interface Task {
   title: string;
   brief: string;
   status: "proposed" | "running" | "done" | "failed";
-  /** The step of the path this task completes, if any. */
-  quest?: string;
+  /** The fix this task belongs to, if any. */
+  fix?: string;
   result?: string;
   error?: string;
   createdAt: string;
@@ -57,10 +63,13 @@ export interface Page {
 
 export interface State {
   business: Business | null;
+  fixes: Fix[];
+  /** The latest check of their website, with past scores. */
+  site: (SiteCheck & { text: string; history: { at: string; score: number }[] }) | null;
   tasks: Task[];
   messages: Message[];
   page: Page | null;
-  /** Steps you have ticked off yourself. */
+  /** Fixes the owner says are live. */
   checked: string[];
   /** People who left their email on your public page. */
   signups: { email: string; at: string }[];
@@ -71,6 +80,8 @@ export interface State {
 
 export const emptyState = (): State => ({
   business: null,
+  fixes: [],
+  site: null,
   tasks: [],
   messages: [],
   page: null,

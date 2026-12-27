@@ -5,16 +5,17 @@ import { withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
 import { view } from "@/lib/view";
 import { LlmError } from "@/lib/llm";
-import { QUESTS } from "@/lib/quests";
+import { checkSite } from "@/lib/site-check";
 import { emptyState, type Task } from "@/lib/state";
 import { getState, newId, save } from "@/lib/store";
 
 const text = (max: number) => z.string().trim().max(max);
 const action = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("startQuest"), quest: z.string() }),
+  z.object({ type: z.literal("startFix"), id: z.string() }),
+  z.object({ type: z.literal("recheck") }),
   z.object({ type: z.literal("startTask"), id: z.string() }),
   z.object({ type: z.literal("deleteTask"), id: z.string() }),
-  z.object({ type: z.literal("tick"), quest: z.string() }),
+  z.object({ type: z.literal("tick"), id: z.string(), on: z.boolean() }),
   z.object({
     type: z.literal("savePage"),
     page: z.object({
@@ -36,16 +37,20 @@ export const POST = withUser(async (req: NextRequest, user) => {
     const input = parsed.data;
     const state = getState();
 
-    if (input.type === "startQuest") {
-      const quest = QUESTS.find((q) => q.id === input.quest);
-      if (!quest?.agent || !quest.brief) throw new LlmError("That step can't be started.", 400);
-      if (!state.tasks.some((t) => t.quest === quest.id && t.status === "running")) {
+    if (input.type === "startFix") {
+      const fix = state.fixes.find((f) => f.id === input.id);
+      if (!fix || fix.kind !== "work") throw new LlmError("That fix can't be started.", 400);
+      if (!state.tasks.some((t) => t.fix === fix.id && t.status === "running")) {
         const at = new Date().toISOString();
-        const task: Task = { id: newId(), agent: quest.agent, title: quest.title, brief: quest.brief, quest: quest.id, status: "proposed", createdAt: at, updatedAt: at };
+        const task: Task = { id: newId(), agent: fix.agent, title: fix.title, brief: `${fix.brief}\n\nWhat we noticed: ${fix.seen}\nHand over: ${fix.get}`, fix: fix.id, status: "proposed", createdAt: at, updatedAt: at };
         await spend();
-        state.tasks = [task, ...state.tasks.filter((t) => !(t.quest === quest.id && t.status === "failed"))];
+        state.tasks = [task, ...state.tasks.filter((t) => !(t.fix === fix.id && t.status === "failed"))];
         startTask(task);
       }
+    } else if (input.type === "recheck") {
+      if (!state.site) throw new LlmError("There's no website to check.", 400);
+      const { check, text } = await checkSite(state.site.url);
+      state.site = { ...check, text, history: [...state.site.history, { at: new Date().toISOString(), score: check.score }].slice(-30) };
     } else if (input.type === "startTask") {
       const task = state.tasks.find((t) => t.id === input.id);
       if (!task) throw new LlmError("That task is gone.", 404);
@@ -56,16 +61,13 @@ export const POST = withUser(async (req: NextRequest, user) => {
     } else if (input.type === "deleteTask") {
       state.tasks = state.tasks.filter((t) => t.id !== input.id);
     } else if (input.type === "tick") {
-      const kind = QUESTS.find((q) => q.id === input.quest)?.kind;
-      if (kind !== "you" && kind !== "flyer") throw new LlmError("That step ticks itself.", 400);
-      state.checked = state.checked.includes(input.quest)
-        ? state.checked.filter((id) => id !== input.quest)
-        : [...state.checked, input.quest];
+      const rest = state.checked.filter((id) => id !== input.id);
+      state.checked = input.on && state.fixes.some((f) => f.id === input.id) ? [...rest, input.id] : rest;
     } else if (input.type === "savePage") {
-      if (!state.page) throw new LlmError("Choose your business first.", 400);
+      if (!state.page) throw new LlmError("Tell us about your business first.", 400);
       Object.assign(state.page, input.page, { points: input.page.points.filter(Boolean) });
     } else if (input.type === "publish") {
-      if (!state.page) throw new LlmError("Choose your business first.", 400);
+      if (!state.page) throw new LlmError("Tell us about your business first.", 400);
       state.page.published = input.on;
     } else {
       const { billing, usage } = state;

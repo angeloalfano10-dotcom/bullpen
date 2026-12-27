@@ -6,7 +6,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const serif = Newsreader({ subsets: ["latin"], variable: "--font-serif", weight: ["400", "500"] });
 
-export const metadata: Metadata = { title: "Bullpen", description: "A business you can run from your chair." };
+export const metadata: Metadata = { title: "Bullpen", description: "Find what's holding your business back, and get it fixed." };
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 const THEME = `try{var t=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t}catch(e){}`;

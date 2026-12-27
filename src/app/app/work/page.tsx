@@ -18,14 +18,14 @@ export default function Work() {
         {state.tasks.map((task, i) => <TaskCard key={`${task.id}${target}`} task={task} startOpen={task.id === target} index={i} />)}
         {state.tasks.length === 0 && (
           <div className="card p-8 text-center">
-            <p className="text-muted">Nothing yet. Start the next step on your path.</p>
+            <p className="text-muted">Nothing yet. Start the next fix on your plan.</p>
             <Link className="btn mt-4" href="/app">Go to your plan</Link>
           </div>
         )}
       </div>
       <button className="mt-12 cursor-pointer text-sm text-muted underline"
-        onClick={() => confirm("Start over? This deletes your idea, chats, work, page and signups.") && act({ type: "reset" })}>
-        Start over with a new idea
+        onClick={() => confirm("Start over? This deletes your plan, chats, work, page and signups.") && act({ type: "reset" })}>
+        Start over with another business
       </button>
     </>
   );

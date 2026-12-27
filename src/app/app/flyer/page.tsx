@@ -53,7 +53,8 @@ export default function Flyer() {
   }, [page, theme, layout]);
 
   const done = () => {
-    if (!state.checked.includes("flyer")) void act({ type: "tick", quest: "flyer" });
+    const fix = state.fixes.find((f) => f.kind === "graphic");
+    if (fix && !state.checked.includes(fix.id)) void act({ type: "tick", id: fix.id, on: true });
   };
   const save = (url: string, file: string) => {
     const link = document.createElement("a");

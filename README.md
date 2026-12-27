@@ -1,6 +1,6 @@
 # Bullpen
 
-Helps someone pick an online business, test it with a signup page, and launch it, with AI helpers.
+Checks a business website, finds what is costing it customers, and makes the fixes with a small AI team.
 
 ## Run it
 `npm install`, put `OPENROUTER_API_KEY=...` in `.env.local`, then `npm run dev`. Locally there is no login.

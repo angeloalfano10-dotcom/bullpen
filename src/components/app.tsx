@@ -104,7 +104,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   }
 
   const value = { state, setState, reload, act };
-  if (!state.business && path !== "/app/account") return <Context.Provider value={value}><Setup /></Context.Provider>;
+  if (!state.fixes.length && path !== "/app/account") return <Context.Provider value={value}><Setup /></Context.Provider>;
 
   const ready = state.tasks.filter((t) => t.status === "proposed").length;
 
