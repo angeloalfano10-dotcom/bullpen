@@ -15,7 +15,7 @@ import { STARTERS } from "@/lib/starter-ideas";
 import { TEAM } from "@/lib/team";
 
 const STEPS = [
-  ["Pick something", "Choose from ready ideas, press Surprise me, or have new ones written around what you like."],
+  ["Say yes to an idea", "See one idea at a time. Start it, or ask for another."],
   ["Test it first", "Get a page that collects emails, so you learn whether people want it before you build."],
   ["Build and launch", "Paste your instructions into an AI app builder, then post using the words and graphic made for you."],
 ];
