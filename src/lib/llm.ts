@@ -44,6 +44,8 @@ export interface CompleteOptions {
   signal?: AbortSignal;
   /** Optional route/label for structured telemetry logs. */
   route?: string;
+  /** Omit reasoning param on retry for providers that reject it. */
+  omitReasoning?: boolean;
   onDelta?: (text: string) => void;
 }
 
@@ -203,10 +205,12 @@ export async function complete(options: CompleteOptions): Promise<LlmResult> {
       return result;
     } catch (err) {
       const error = asLlmError(err, options.signal);
-      // On HTTP 400 (unsupported strict json_schema or reasoning param), retry once stripping schema & reasoning (#47).
-      if (error.upstreamStatus === 400 && (current.schema || (current.effort && current.effort !== "none")) && !fallback400Used && !streamed) {
+      // On HTTP 400 (unsupported strict json_schema or reasoning param), retry once stripping schema/reasoning.
+      if (error.upstreamStatus === 400 && (current.schema || !current.omitReasoning) && !fallback400Used && !streamed) {
         fallback400Used = true;
-        current = current.schema ? withoutStrictSchema(current) : { ...current, effort: "none" };
+        current = current.schema
+          ? { ...withoutStrictSchema(current), omitReasoning: true }
+          : { ...current, omitReasoning: true };
         continue;
       }
       if (!error.retryable || streamed || attempt >= maxAttempts || options.signal?.aborted) throw error;
@@ -248,8 +252,8 @@ async function request(options: CompleteOptions): Promise<LlmResult> {
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: options.maxTokens ?? 4000,
-      // Omit reasoning altogether when effort === "none" so providers that reject reasoning params succeed (#47).
-      ...(effort !== "none" ? { reasoning: { effort } } : {}),
+      // This model thinks hard by default, which is slow and eats the answer's token budget.
+      ...(!options.omitReasoning ? { reasoning: { effort } } : {}),
       ...(effort === "none" ? { provider: { sort: "latency" } } : {}),
       ...(options.schema
         ? { response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: options.schema } } }

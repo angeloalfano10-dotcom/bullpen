@@ -257,9 +257,9 @@ export async function findIdeas(input: FindIdeasInput, signal?: AbortSignal): Pr
 
     const reply = await complete({
       effort: "none",
-      maxTokens: 5500,
+      maxTokens: 6000,
       maxAttempts: 2,
-      timeoutMs: 35_000,
+      timeoutMs: 45_000,
       signal,
       route: mode === "validate" ? "ideas.validate" : "ideas.generate",
       schema,

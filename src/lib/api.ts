@@ -42,7 +42,10 @@ export function withUser(handler: (req: NextRequest, user: Account) => Promise<R
  *  captures AsyncLocalStorage context via AsyncLocalStorage.snapshot(), and emits { error, status } on error. */
 export async function slowly(work: () => Promise<unknown>, signal?: AbortSignal): Promise<Response> {
   await commit();
-  const runInContext = AsyncLocalStorage.snapshot();
+  const runInContext: (fn: () => Promise<void>) => Promise<void> =
+    typeof AsyncLocalStorage.snapshot === "function"
+      ? AsyncLocalStorage.snapshot()
+      : (fn) => fn();
   const encoder = new TextEncoder();
   let timer: ReturnType<typeof setInterval>;
   return new Response(
