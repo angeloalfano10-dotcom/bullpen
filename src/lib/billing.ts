@@ -1,7 +1,7 @@
 // Subscriptions through Stripe, plus account-level monthly AI allowance shared across all workspaces.
 import Stripe from "stripe";
 import type { Account } from "./auth";
-import { commit, getAccount, hosted, linkStripeCustomer, refresh, saveAccount } from "./data";
+import { commit, getAccount, hosted, isUnlimitedRequest, linkStripeCustomer, refresh, saveAccount } from "./data";
 import { LlmError } from "./llm";
 import { PLANS } from "./plans";
 import type { BillingStatus } from "./state";
@@ -137,11 +137,14 @@ export function allowance() {
   const billing = acc.billing.customerId || acc.billing.pro ? acc.billing : fallback.billing;
   const usage = acc.usage.month ? acc.usage : fallback.usage;
   const month = new Date().toISOString().slice(0, 7);
+  const unlimited = isUnlimitedRequest();
+  const pro = unlimited || billing.pro;
   return {
     used: usage.month === month ? usage.count : 0,
-    limit: PLANS[billing.pro ? "pro" : "free"].actions,
+    limit: unlimited ? 999_999 : PLANS[billing.pro ? "pro" : "free"].actions,
     month,
-    pro: billing.pro,
+    pro,
+    unlimited,
   };
 }
 
@@ -150,8 +153,8 @@ export async function spend(amount = 1): Promise<void> {
   const cost = Math.max(1, Math.round(amount));
   await syncBilling();
   const acc = getAccount();
-  const { used, limit, month, pro } = allowance();
-  if (hosted() && used + cost > limit) {
+  const { used, limit, month, pro, unlimited } = allowance();
+  if (!unlimited && hosted() && used + cost > limit) {
     throw new LlmError(
       pro
         ? "You've used this month's AI actions. They reset on the 1st."

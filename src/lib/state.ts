@@ -387,6 +387,7 @@ export interface AccountRecord {
   dailyEmail?: { day: string; count: number };
   workspaces: { id: string; name: string; mode: Mode }[];
   suppressedEmails: string[];
+  unlimited?: boolean;
 }
 
 export interface State {

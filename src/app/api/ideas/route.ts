@@ -4,7 +4,7 @@ import { z } from "zod";
 import { rateLimit, refundSpend, slowly, verifyTurnstile } from "@/lib/api";
 import { currentUser } from "@/lib/auth";
 import { spend } from "@/lib/billing";
-import { blobs, commit, getActiveWorkspaceId, hosted, runWithData } from "@/lib/data";
+import { blobs, commit, getActiveWorkspaceId, hosted, runWithData, setRequestUnlimited } from "@/lib/data";
 import { fail } from "@/lib/http";
 import { findIdeas } from "@/lib/ideas";
 import { isDailyBudgetExceeded, requireKey } from "@/lib/llm";
@@ -122,15 +122,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     const user = await currentUser();
 
     if (user) {
-      const allowed = await rateLimit(req, "ideas-auth", 25, 3600);
-      if (!allowed) {
-        return NextResponse.json({ error: "Too many idea requests right now. Wait a bit and try again." }, { status: 429 });
+      if (!user.unlimited) {
+        const allowed = await rateLimit(req, "ideas-auth", 25, 3600);
+        if (!allowed) {
+          return NextResponse.json({ error: "Too many idea requests right now. Wait a bit and try again." }, { status: 429 });
+        }
       }
       const wsId = getActiveWorkspaceId(req);
       return await runWithData(
         user.id,
         req.nextUrl.origin,
         async () => {
+          setRequestUnlimited(Boolean(user.unlimited));
           requireKey();
           await spend(COSTS.ideas);
           await commit();

@@ -77,6 +77,8 @@ interface RequestData {
   after: (() => Promise<void>)[];
   /** Promise mutex so concurrent save/refresh calls on the same request never race. */
   lock: Promise<void>;
+  /** Owner/admin unlimited testing access for this request. */
+  unlimited?: boolean;
 }
 
 const globals = globalThis as { __requestData?: AsyncLocalStorage<RequestData>; __state?: State; __leases?: Map<string, number> };
@@ -334,8 +336,24 @@ export function saveAccount(): void {
   ctx.data.usage = { ...ctx.account.usage };
 }
 
-/** Account-level daily email cap across all workspaces (5/day Free, 50/day Pro). */
+export function setRequestUnlimited(unlimited: boolean): void {
+  const ctx = requestData.getStore();
+  if (!ctx) return;
+  ctx.unlimited = unlimited;
+  if (unlimited && !ctx.account.unlimited) {
+    ctx.account.unlimited = true;
+    ctx.accountDirty = true;
+  }
+}
+
+export function isUnlimitedRequest(): boolean {
+  const ctx = requestData.getStore();
+  return Boolean(ctx?.unlimited || ctx?.account?.unlimited);
+}
+
+/** Account-level daily email cap across all workspaces (5/day Free, 50/day Pro, 500/day Unlimited). */
 export function dailyEmailLimit(): number {
+  if (isUnlimitedRequest()) return 500;
   return getAccount().billing.pro ? 50 : 5;
 }
 

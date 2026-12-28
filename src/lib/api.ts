@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser, type Account } from "./auth";
 import { refundSpend } from "./billing";
-import { blobs, commit, getActiveWorkspaceId, hosted, runWithData, WS_COOKIE } from "./data";
+import { blobs, commit, getActiveWorkspaceId, hosted, runWithData, setRequestUnlimited, WS_COOKIE } from "./data";
 import { fail } from "./http";
 import { LlmError } from "./llm";
 import { day } from "./money";
@@ -22,6 +22,7 @@ export function withUser(handler: (req: NextRequest, user: Account) => Promise<R
         user.id,
         req.nextUrl.origin,
         async () => {
+          setRequestUnlimited(Boolean(user.unlimited));
           try {
             return await handler(req, user);
           } catch (err) {
