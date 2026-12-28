@@ -5,11 +5,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, Check, Copy, FileText, Mail, MessageCircle, Pencil, Send } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink, FileText, Mail, MessageCircle, Pencil, Send } from "lucide-react";
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
-import { day, money, niceDay, total } from "@/lib/money";
-import { STAGES, type Customer } from "@/lib/state";
+import { day, money, niceDay, total, whatsappNumber } from "@/lib/money";
+import { isOutreachLog, STAGES, type Customer } from "@/lib/state";
 
 const STAGE = { new: "New", talking: "Talking", quoted: "Quoted", won: "Won", lost: "Lost" } as const;
 
@@ -48,7 +48,12 @@ export default function CustomerPage() {
   const c = state.customers.find((x) => x.id === decodeURIComponent(id));
   const [editing, setEditing] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [worthText, setWorthText] = React.useState(() => (c?.value !== undefined ? String(c.value) : ""));
   const [savedNotice, setSavedNotice] = React.useState(false);
+
+  React.useEffect(() => {
+    setWorthText(c?.value !== undefined ? String(c.value) : "");
+  }, [c?.id, c?.value]);
 
   if (!c) return <p>That customer is gone. <Link className="underline" href="/app/customers">Back to customers</Link></p>;
 
@@ -60,8 +65,23 @@ export default function CustomerPage() {
     }
     return ok;
   };
+  const commitWorth = () => {
+    const trimmed = worthText.trim();
+    if (trimmed === "") {
+      if (c.value !== undefined) void save({ value: null });
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setWorthText(c.value !== undefined ? String(c.value) : "");
+      return;
+    }
+    if (parsed !== c.value) void save({ value: parsed });
+  };
   const quotes = state.quotes.filter((q) => q.customerId === c.id);
   const link = safeLink(c.link);
+  const social = safeLink(c.social ?? "");
+  const headerWa = whatsappNumber(c.whatsapp || c.phone);
 
   return (
     <>
@@ -69,10 +89,20 @@ export default function CustomerPage() {
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="break-words text-5xl md:text-6xl">{c.name}</h1>
-          <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-label">
+          <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-label">
             {c.email && <a className="hover:underline" href={`mailto:${c.email}`}>{c.email}</a>}
             {c.phone && <a className="hover:underline" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>{c.phone}</a>}
+            {headerWa && (
+              <a className="inline-flex items-center gap-1 hover:underline" href={`https://wa.me/${headerWa}`} target="_blank" rel="noreferrer">
+                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+              </a>
+            )}
             {link && <a className="hover:underline" href={link.href} target="_blank" rel="noreferrer">{link.host}</a>}
+            {social && (
+              <a className="inline-flex items-center gap-1 hover:underline" href={social.href} target="_blank" rel="noreferrer">
+                {social.host} <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
             <button className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-ink" onClick={() => setEditing(!editing)}><Pencil className="h-3.5 w-3.5" /> Edit</button>
           </p>
         </div>
@@ -87,7 +117,21 @@ export default function CustomerPage() {
             <select className="field mt-1.5" value={c.stage} onChange={(e) => void save({ stage: e.target.value })}>{STAGES.map((s) => <option key={s} value={s}>{STAGE[s]}</option>)}</select>
           </label>
           <label className="label">Worth ({state.currency})
-            <input key={c.value} type="number" min={0} step="any" className="field mt-1.5" defaultValue={c.value ?? ""} onBlur={(e) => { const value = e.target.value === "" ? null : Number(e.target.value); if ((value ?? undefined) !== c.value) void save({ value }); }} />
+            <input
+              type="text"
+              inputMode="decimal"
+              className="field mt-1.5"
+              value={worthText}
+              placeholder="0"
+              onChange={(e) => setWorthText(e.target.value)}
+              onBlur={commitWorth}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitWorth();
+                }
+              }}
+            />
           </label>
           <label className="label">Get back to them on
             <input type="date" className="field mt-1.5" value={c.followUp ?? ""} onChange={(e) => void save({ followUp: e.target.value || null })} />
@@ -95,6 +139,28 @@ export default function CustomerPage() {
         </div>
         {savedNotice && <p className="mt-2 inline-flex items-center gap-1 text-xs text-accent" role="status"><Check className="h-3.5 w-3.5" /> Saved</p>}
       </div>
+
+      {c.sequence && (
+        <div className="card mt-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+          <div>
+            <p className="font-medium">
+              Outreach sequence · Step {c.sequence.step}/3{" "}
+              <span className={c.sequence.paused ? "text-muted" : "text-accent"}>
+                ({c.sequence.paused ? "Paused" : "Active"})
+              </span>
+            </p>
+            {c.sequence.nextAt && !c.sequence.paused && (
+              <p className="mt-0.5 text-xs text-muted">Next follow-up scheduled for {niceDay(c.sequence.nextAt)}</p>
+            )}
+          </div>
+          <button
+            className="btn btn-quiet !px-3 !py-1.5 !text-xs"
+            onClick={() => void save({ sequence: { ...c.sequence!, paused: !c.sequence!.paused } })}
+          >
+            {c.sequence.paused ? "Resume sequence" : "Pause sequence"}
+          </button>
+        </div>
+      )}
 
       <Composer key={c.id} c={c} />
 
@@ -136,8 +202,9 @@ function Composer({ c }: { c: Customer }) {
   const [sentNotice, setSentNotice] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState("");
-  const first = c.log.every((l) => !l.text.startsWith("You wrote:"));
+  const first = c.log.every((l) => !isOutreachLog(l));
   const due = c.followUp && c.followUp <= day();
+  const emailReady = state.emailReadiness?.ready ?? state.emailConfigured;
 
   // If Maya finishes drafting in the background while the page is open, load it automatically.
   React.useEffect(() => {
@@ -199,7 +266,7 @@ function Composer({ c }: { c: Customer }) {
     }
   };
 
-  const whatsapp = c.phone.trim().startsWith("+") || c.phone.startsWith("00") ? c.phone.replace(/\D/g, "").replace(/^00/, "") : "";
+  const whatsapp = whatsappNumber(c.whatsapp || c.phone);
   const blank = draft && /\[[^\]]+\]/.test(draft.body);
 
   return (
@@ -263,7 +330,7 @@ function Composer({ c }: { c: Customer }) {
             <textarea className="field mt-2 leading-relaxed" rows={Math.min(16, draft.body.split("\n").length + 4)} aria-label="Message" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
             {blank && <p className="mt-2 text-sm text-accent">Fill in the parts in [brackets] before you send it.</p>}
             <div className="mt-4 flex flex-wrap gap-2">
-              {channel === "email" && c.email && state.emailConfigured && (
+              {channel === "email" && c.email && emailReady && (
                 <button className="btn btn-accent" disabled={sendingEmail || busy} onClick={sendDirect}>
                   <Send className="h-4 w-4" /> {sendingEmail ? "Sending…" : "Send email from Bullpen"}
                 </button>
@@ -271,10 +338,10 @@ function Composer({ c }: { c: Customer }) {
               {c.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}><Mail className="h-4 w-4" /> Open in email</a>}
               {(whatsapp || channel === "whatsapp") && <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(draft.body)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>}
               <button className="btn btn-quiet" onClick={async () => { await navigator.clipboard.writeText(draft.body); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy"}</button>
-              <button className={`btn sm:ml-auto ${channel === "email" && c.email && state.emailConfigured ? "btn-quiet" : "btn-accent"}`} disabled={busy || sendingEmail} onClick={markSent}><Check className="h-4 w-4" /> {busy ? "Saving…" : "I sent it"}</button>
+              <button className={`btn sm:ml-auto ${channel === "email" && c.email && emailReady ? "btn-quiet" : "btn-accent"}`} disabled={busy || sendingEmail} onClick={markSent}><Check className="h-4 w-4" /> {busy ? "Saving…" : "I sent it"}</button>
             </div>
             <p className="mt-3 text-sm text-muted">
-              {channel === "email" && c.email && !state.emailConfigured ? (
+              {channel === "email" && c.email && !emailReady ? (
                 <>Want 1-click direct sending? <Link href="/app/outbox" className="underline underline-offset-4 hover:text-ink">Set up Outbox</Link>. </>
               ) : null}
               Once sent, we&rsquo;ll bring them back up in three days. <button className="cursor-pointer underline underline-offset-4" onClick={() => { setDraft(null); setAutoDrafted(false); }}>Start over</button>
@@ -289,11 +356,48 @@ function Composer({ c }: { c: Customer }) {
 
 function Details({ c, close, remove }: { c: Customer; close: () => void; remove: () => void }) {
   const { act } = useApp();
-  const [form, setForm] = React.useState({ name: c.name, email: c.email, phone: c.phone, need: c.need });
-  const field = (key: "name" | "email" | "phone", label: string) => <label className="label">{label}<input className="field mt-1.5" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>;
+  const [form, setForm] = React.useState({
+    name: c.name,
+    email: c.email,
+    phone: c.phone,
+    whatsapp: c.whatsapp ?? "",
+    link: c.link,
+    social: c.social ?? "",
+    need: c.need,
+  });
+  const field = (key: "name" | "email" | "phone" | "whatsapp" | "link" | "social", label: string, placeholder = "") => (
+    <label className="label">{label}<input className="field mt-1.5" value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
+  );
+  const normUrl = (raw: string) => {
+    const t = raw.trim();
+    return t ? (/^https?:\/\//i.test(t) ? t : `https://${t}`) : "";
+  };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      await act({
+        type: "saveCustomer",
+        id: c.id,
+        patch: {
+          ...form,
+          link: normUrl(form.link),
+          social: normUrl(form.social),
+        },
+      })
+    ) {
+      close();
+    }
+  };
   return (
-    <form className="card mt-6 space-y-4 p-6" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "saveCustomer", id: c.id, patch: form })) close(); }}>
-      <div className="grid gap-4 sm:grid-cols-3">{field("name", "Name")}{field("email", "Email")}{field("phone", "Phone")}</div>
+    <form className="card mt-6 space-y-4 p-6" onSubmit={submit}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {field("name", "Name")}
+        {field("email", "Email")}
+        {field("phone", "Phone")}
+        {field("whatsapp", "WhatsApp", "+15125550192 or https://wa.me/...")}
+        {field("link", "Website / Link", "https://example.com")}
+        {field("social", "Social profile", "https://instagram.com/...")}
+      </div>
       <label className="label">What they want<textarea rows={3} className="field mt-1.5" value={form.need} onChange={(e) => setForm({ ...form, need: e.target.value })} /></label>
       <div className="flex gap-2"><button className="btn">Save</button><button type="button" className="btn btn-quiet" onClick={close}>Cancel</button><button type="button" className="ml-auto cursor-pointer text-sm text-muted underline underline-offset-4" onClick={remove}>Delete</button></div>
     </form>

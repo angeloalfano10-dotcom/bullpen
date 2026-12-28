@@ -1,4 +1,5 @@
 // Everything the app saves for one person: their business, plan, tasks, chat, page, outbox and autopilot.
+import { day } from "./money";
 import type { SiteCheck } from "./site-check";
 
 export type AgentId = "elena" | "marcus" | "sam" | "maya";
@@ -6,6 +7,21 @@ export type Mode = "start" | "scale";
 
 export const PAGE_THEMES = ["editorial-dark", "editorial-light", "warm-studio", "crisp-minimal", "bold-slate"] as const;
 export type PageTheme = (typeof PAGE_THEMES)[number];
+
+export type BillingStatus = "active" | "trialing" | "past_due" | "canceled" | "incomplete" | "none";
+
+export interface Billing {
+  pro: boolean;
+  customerId?: string;
+  checkedAt?: number;
+  status?: BillingStatus;
+  currentPeriodEnd?: string;
+}
+
+export interface Usage {
+  month: string;
+  count: number;
+}
 
 export interface Business {
   name: string;
@@ -70,6 +86,7 @@ export interface Prospect {
   opener?: string;
   whatsapp?: string;
   social?: string;
+  mxValid?: boolean;
 }
 
 export interface CustomerDraft {
@@ -77,6 +94,27 @@ export interface CustomerDraft {
   subject?: string;
   body: string;
   createdAt: string;
+}
+
+export type LogKind = "outreach" | "enquiry" | "quote" | "stage" | "note";
+
+export interface CustomerLog {
+  id: string;
+  at: string;
+  text: string;
+  kind?: LogKind;
+}
+
+export function isOutreachLog(l: Pick<CustomerLog, "text" | "kind">): boolean {
+  if (l.kind === "outreach") return true;
+  return /^(You wrote:|Sent email|Emailed quote|Maya auto-sent|Nightshift auto-sent)/i.test(l.text);
+}
+
+export interface CustomerSequence {
+  step: 0 | 1 | 2 | 3;
+  nextAt?: string;
+  paused?: boolean;
+  lastSentAt?: string;
 }
 
 export interface PageStat {
@@ -102,6 +140,12 @@ export interface PageFaq {
   a: string;
 }
 
+export interface PageTestimonial {
+  quote: string;
+  author: string;
+  role?: string;
+}
+
 export interface Page {
   slug: string;
   headline: string;
@@ -119,6 +163,10 @@ export interface Page {
   packages?: PagePackage[];
   guarantee?: string;
   faqs?: PageFaq[];
+  logoUrl?: string;
+  heroImageUrl?: string;
+  testimonials?: PageTestimonial[];
+  customDomain?: string;
   bookingLink?: string;
   phone?: string;
   whatsapp?: string;
@@ -136,12 +184,14 @@ export type ChatArtifact =
         price: string;
         button: string;
         theme?: PageTheme;
+        accent?: string;
         badge?: string;
         proofStats?: PageStat[];
         steps?: PageStep[];
         packages?: PagePackage[];
         guarantee?: string;
         faqs?: PageFaq[];
+        testimonials?: PageTestimonial[];
       };
     }
   | {
@@ -178,6 +228,12 @@ export interface Fix {
   brief: string;
 }
 
+export interface PastPlan {
+  goal: string;
+  createdAt: string;
+  fixes: Fix[];
+}
+
 export type TaskKind = "standard" | "dept_page" | "dept_leads" | "dept_outreach" | "dept_quote";
 
 export interface TaskMeta {
@@ -188,6 +244,7 @@ export interface TaskMeta {
   count?: number;
   quoteId?: string;
   slug?: string;
+  retried?: boolean;
 }
 
 export interface Task {
@@ -201,6 +258,7 @@ export interface Task {
   sprintId?: string;
   /** The fix this task belongs to, if any. */
   fix?: string;
+  artifact?: ChatArtifact;
   result?: string;
   error?: string;
   createdAt: string;
@@ -231,6 +289,9 @@ export interface Customer {
   name: string;
   email: string;
   phone: string;
+  whatsapp?: string;
+  social?: string;
+  mxValid?: boolean;
   /** What they want, in a sentence. */
   need: string;
   link: string;
@@ -241,8 +302,14 @@ export interface Customer {
   followUp?: string;
   wonAt?: string;
   draftMessage?: CustomerDraft;
+  sequence?: CustomerSequence;
   createdAt: string;
-  log: { id: string; at: string; text: string }[];
+  log: CustomerLog[];
+}
+
+export interface QuoteQuestion {
+  text: string;
+  at: string;
 }
 
 export interface Quote {
@@ -257,6 +324,8 @@ export interface Quote {
   status: "draft" | "sent" | "accepted" | "declined";
   paymentLink?: string;
   paidAt?: string;
+  validUntil?: string;
+  questions?: QuoteQuestion[];
   createdAt: string;
   updatedAt: string;
   sentAt?: string;
@@ -286,6 +355,8 @@ export interface AutopilotConfig {
   dailySendCap: number;
   lastRunAt?: string;
   lastSummary?: string;
+  testSentAt?: string;
+  runningAt?: string;
 }
 
 export interface WorkspaceSummary {
@@ -295,10 +366,34 @@ export interface WorkspaceSummary {
   active: boolean;
 }
 
+export interface FunnelStats {
+  visits: number;
+  packageClicks: number;
+  bookingClicks: number;
+  enquiries: number;
+  sources: Record<string, number>;
+}
+
+export interface EmailReadiness {
+  ready: boolean;
+  hasResendKey?: boolean;
+  from?: string;
+  reason?: string;
+}
+
+export interface AccountRecord {
+  billing: Billing;
+  usage: Usage;
+  dailyEmail?: { day: string; count: number };
+  workspaces: { id: string; name: string; mode: Mode }[];
+  suppressedEmails: string[];
+}
+
 export interface State {
   mode: Mode;
   business: Business | null;
   fixes: Fix[];
+  pastPlans?: PastPlan[];
   /** The latest check of their website, with past scores. */
   site: (SiteCheck & { text: string; history: { at: string; score: number }[] }) | null;
   tasks: Task[];
@@ -314,9 +409,9 @@ export interface State {
   /** Visits to the public page, by day. */
   visits: Record<string, { count: number }>;
   currency: string;
-  billing: { pro: boolean; customerId?: string; checkedAt?: number };
+  billing: Billing;
   /** AI actions used in the current month. */
-  usage: { month: string; count: number };
+  usage: Usage;
 }
 
 export const defaultAutopilot = (): AutopilotConfig => ({
@@ -325,10 +420,27 @@ export const defaultAutopilot = (): AutopilotConfig => ({
   dailySendCap: 5,
 });
 
+export const emptyAccount = (): AccountRecord => ({
+  billing: { pro: false, status: "none" },
+  usage: { month: "", count: 0 },
+  dailyEmail: { day: "", count: 0 },
+  workspaces: [],
+  suppressedEmails: [],
+});
+
+export const emptyFunnel = (): FunnelStats => ({
+  visits: 0,
+  packageClicks: 0,
+  bookingClicks: 0,
+  enquiries: 0,
+  sources: {},
+});
+
 export const emptyState = (): State => ({
   mode: "scale",
   business: null,
   fixes: [],
+  pastPlans: [],
   site: null,
   tasks: [],
   sprint: null,
@@ -341,7 +453,7 @@ export const emptyState = (): State => ({
   autopilot: defaultAutopilot(),
   visits: {},
   currency: "USD",
-  billing: { pro: false },
+  billing: { pro: false, status: "none" },
   usage: { month: "", count: 0 },
 });
 
@@ -363,12 +475,21 @@ export function pruneTasks(tasks: Task[], max = 60): Task[] {
 export function upgrade(saved: Partial<State> & { signups?: { email: string; at: string }[] }): State {
   const { signups = [], ...rest } = saved;
   const rawAp = rest.autopilot;
-  const cap = typeof rawAp?.dailySendCap === "number" && Number.isFinite(rawAp.dailySendCap) ? Math.min(25, Math.max(1, Math.round(rawAp.dailySendCap))) : 5;
+  const cap =
+    typeof rawAp?.dailySendCap === "number" && Number.isFinite(rawAp.dailySendCap)
+      ? Math.min(25, Math.max(1, Math.round(rawAp.dailySendCap)))
+      : 5;
+  const cutoff = day(-90);
+  const prunedVisits = Object.fromEntries(
+    Object.entries(rest.visits ?? {}).filter(([d, v]) => d > cutoff && v && typeof v.count === "number" && v.count > 0)
+  );
   const state: State = {
     ...emptyState(),
     ...rest,
+    visits: prunedVisits,
     mode: rest.mode === "start" ? "start" : "scale",
     sprint: rest.sprint ?? null,
+    pastPlans: Array.isArray(rest.pastPlans) ? rest.pastPlans.slice(0, 5) : [],
     outbox: Array.isArray(rest.outbox) ? rest.outbox.slice(0, 100) : [],
     autopilot: {
       ...defaultAutopilot(),
@@ -394,7 +515,7 @@ export function upgrade(saved: Partial<State> & { signups?: { email: string; at:
         source: "page",
         stage: "new",
         createdAt: s.at,
-        log: [{ id: "joined", at: s.at, text: "Left their email on your page" }],
+        log: [{ id: "joined", at: s.at, text: "Left their email on your page", kind: "enquiry" }],
       })
     );
   return moved.length ? { ...state, customers: [...moved, ...state.customers] } : state;

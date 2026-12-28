@@ -10,20 +10,29 @@ type Props = { params: Promise<{ slug: string }> };
 
 const loadPage = cache((slug: string) => findPage(slug));
 
+function canonicalUrlFor(slug: string, customDomain?: string): string {
+  const baseUrl = (process.env.URL || process.env.DEPLOY_PRIME_URL || "https://bullpen.app").replace(/\/$/, "");
+  const cleanDomain = (customDomain ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  if (cleanDomain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleanDomain)) return `https://${cleanDomain}`;
+  return `${baseUrl}/s/${slug}`;
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const found = await loadPage(slug);
   if (!found) return {};
   const title = `${found.page.headline} | ${found.business}`;
   const description = found.page.subheadline || found.page.points.filter(Boolean).slice(0, 2).join(" · ");
+  const canonical = canonicalUrlFor(slug, found.page.customDomain);
   return {
     title: { absolute: title },
     description,
+    alternates: { canonical },
     openGraph: {
       type: "website",
       title,
       description,
-      url: `/s/${slug}`,
+      url: canonical,
     },
     twitter: {
       card: "summary_large_image",
@@ -40,7 +49,8 @@ export default async function PublicPage({ params }: Props) {
 
   const { page, business, pro } = found;
   const baseUrl = (process.env.URL || process.env.DEPLOY_PRIME_URL || "https://bullpen.app").replace(/\/$/, "");
-  const pageUrl = `${baseUrl}/s/${slug}`;
+  const pageUrl = canonicalUrlFor(slug, page.customDomain);
+  const ogImageUrl = `${baseUrl}/s/${slug}/opengraph-image`;
   const packages = (page.packages ?? []).filter((p) => p.name?.trim());
   const faqs = (page.faqs ?? []).filter((f) => f.q?.trim() && f.a?.trim());
 
@@ -50,6 +60,7 @@ export default async function PublicPage({ params }: Props) {
     name: business || page.headline,
     description: page.subheadline || page.headline,
     url: pageUrl,
+    image: page.heroImageUrl && /^https?:\/\//i.test(page.heroImageUrl) ? page.heroImageUrl : ogImageUrl,
     ...(page.email || page.contact ? { email: page.email || page.contact } : {}),
     ...(page.phone ? { telephone: page.phone } : {}),
     ...(page.location ? { areaServed: page.location } : {}),

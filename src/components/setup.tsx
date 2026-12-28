@@ -1,10 +1,11 @@
 "use client";
 
-// Unified Start-a-Business + Scale-a-Business onboarding.
+// Streamlined Start-a-Business + Scale-a-Business onboarding.
+// Merges goal + optional blocker into one final 1-click launch screen and supports cross-device /api/handoff.
 import * as React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import type { View } from "@/lib/view";
 import type { BusinessIdea, Mode } from "@/lib/state";
@@ -22,7 +23,7 @@ const slide = {
 };
 
 const SEEN_KEY = "bullpen-seen";
-const SESSION_IDEAS = "bullpen-setup-ideas";
+const HANDOFF_KEY = "bullpen-handoff";
 
 const readSeen = (): string[] => {
   try {
@@ -32,12 +33,15 @@ const readSeen = (): string[] => {
   }
 };
 
-type Step = "mode" | "start-pick" | "start-ideas" | "scale-business" | "goal" | "hard" | "writing";
+type Step = "mode" | "start-pick" | "start-ideas" | "scale-business" | "launch" | "writing";
 
 export function Setup() {
   const { state, setState, redo } = useApp();
   const known = Boolean(state.fixes.length);
   const theme = useTheme();
+  const wsKey = state.activeWorkspaceId || "default";
+  const sessionIdeasKey = `bullpen-setup-ideas:${wsKey}`;
+  const sessionDraftKey = `bullpen-setup-draft:${wsKey}`;
 
   const [mode, setMode] = React.useState<Mode>("scale");
   const [step, setStep] = React.useState<Step>("mode");
@@ -59,56 +63,121 @@ export function Setup() {
   const [url, setUrl] = React.useState("");
   const [about, setAbout] = React.useState("");
 
-  // Shared final steps
-  const [goal, setGoal] = React.useState("");
+  // Combined final launch step (goal pre-selected + optional blocker)
+  const [goal, setGoal] = React.useState<string>(SCALE_GOALS[0]);
   const [hard, setHard] = React.useState("");
   const [error, setError] = React.useState("");
 
-  // Fast-track when arriving from the front page with a checked URL, picked idea, or chosen mode.
+  const selectMode = (next: Mode) => {
+    setMode(next);
+    setGoal(next === "start" ? START_GOALS[0] : SCALE_GOALS[0]);
+  };
+
+  // Fast-track when arriving from `/` via localStorage or cross-device /api/handoff.
   React.useEffect(() => {
-    try {
-      const savedIdeaRaw = localStorage.getItem(SAVED_IDEA);
-      if (savedIdeaRaw) {
-        const parsed = JSON.parse(savedIdeaRaw) as BusinessIdea;
-        if (parsed?.name && parsed?.pitch) {
-          setMode("start");
-          setPickedIdea(parsed);
-          setLocation(parsed.firstLeadSearch?.where ?? "");
-          setStep("goal");
+    let active = true;
+    const hydrate = async () => {
+      try {
+        const cachedDraft = JSON.parse(sessionStorage.getItem(sessionDraftKey) || "null") as {
+          about?: string;
+          customIdea?: string;
+          location?: string;
+          country?: string;
+          interest?: string;
+          url?: string;
+        } | null;
+        if (cachedDraft) {
+          if (cachedDraft.about) setAbout(cachedDraft.about);
+          if (cachedDraft.customIdea) setCustomIdea(cachedDraft.customIdea);
+          if (cachedDraft.location) setLocation(cachedDraft.location);
+          if (cachedDraft.country) setCountry(cachedDraft.country);
+          if (cachedDraft.interest) setInterest(cachedDraft.interest);
+          if (cachedDraft.url) setUrl(cachedDraft.url);
+        }
+
+        const savedIdeaRaw = localStorage.getItem(SAVED_IDEA);
+        if (savedIdeaRaw) {
+          const parsed = JSON.parse(savedIdeaRaw) as BusinessIdea;
+          if (parsed?.name && parsed?.pitch) {
+            selectMode("start");
+            setPickedIdea(parsed);
+            setLocation(parsed.firstLeadSearch?.where ?? "");
+            setStep("launch");
+            return;
+          }
+        }
+        const savedSite = localStorage.getItem(SAVED_SITE);
+        if (savedSite) {
+          selectMode("scale");
+          setUrl(savedSite);
+          setStep("launch");
           return;
         }
-      }
-      const savedSite = localStorage.getItem(SAVED_SITE);
-      if (savedSite) {
-        setMode("scale");
-        setUrl(savedSite);
-        setStep("goal");
-        return;
-      }
-      const savedMode = localStorage.getItem(SAVED_MODE);
-      if (savedMode === "start" && !known) {
-        setMode("start");
-        setStep("start-pick");
-        return;
-      }
-      if (savedMode === "scale" && !known) {
-        setMode("scale");
-        setStep("scale-business");
-        return;
-      }
-      const cached = JSON.parse(sessionStorage.getItem(SESSION_IDEAS) || "null");
-      if (cached?.ideas?.length && !known) {
-        setMode("start");
-        setLocation(cached.location ?? "");
-        setCountry(cached.country ?? "");
-        setInterest(cached.interest ?? "");
-        setIdeas(cached.ideas);
-        setStep("start-ideas");
-        return;
-      }
-    } catch {}
-    if (state.site) setUrl(state.site.url);
+
+        // Cross-device handoff fallback if localStorage didn't have the saved site/idea.
+        const queryHandoff = new URLSearchParams(window.location.search).get("handoff") || localStorage.getItem(HANDOFF_KEY) || "";
+        if (queryHandoff && !known) {
+          const res = await fetch(`/api/handoff?id=${encodeURIComponent(queryHandoff)}`).catch(() => null);
+          const data = (await res?.json().catch(() => null)) as { mode?: Mode; site?: string; idea?: BusinessIdea } | null;
+          if (!active) return;
+          if (data?.idea?.name && data?.idea?.pitch) {
+            selectMode("start");
+            setPickedIdea(data.idea);
+            setLocation(data.idea.firstLeadSearch?.where ?? "");
+            setStep("launch");
+            return;
+          }
+          if (data?.site) {
+            selectMode("scale");
+            setUrl(data.site);
+            setStep("launch");
+            return;
+          }
+          if (data?.mode === "start" || data?.mode === "scale") {
+            selectMode(data.mode);
+            setStep(data.mode === "start" ? "start-pick" : "scale-business");
+            return;
+          }
+        }
+
+        const savedMode = localStorage.getItem(SAVED_MODE);
+        if (savedMode === "start" && !known) {
+          selectMode("start");
+          setStep("start-pick");
+          return;
+        }
+        if (savedMode === "scale" && !known) {
+          selectMode("scale");
+          setStep("scale-business");
+          return;
+        }
+
+        const cached = JSON.parse(sessionStorage.getItem(sessionIdeasKey) || "null");
+        if (cached?.ideas?.length && !known) {
+          selectMode("start");
+          setLocation(cached.location ?? "");
+          setCountry(cached.country ?? "");
+          setInterest(cached.interest ?? "");
+          setIdeas(cached.ideas);
+          setStep("start-ideas");
+          return;
+        }
+      } catch {}
+      if (active && state.site) setUrl(state.site.url);
+    };
+    void hydrate();
+    return () => {
+      active = false;
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Persist typed inputs across reloads so users don't lose work.
+  React.useEffect(() => {
+    try {
+      if (!about && !customIdea && !location && !country && !interest && !url) return;
+      sessionStorage.setItem(sessionDraftKey, JSON.stringify({ about, customIdea, location, country, interest, url }));
+    } catch {}
+  }, [about, customIdea, location, country, interest, url, sessionDraftKey]);
 
   const generateIdeas = async (event?: React.FormEvent) => {
     event?.preventDefault();
@@ -122,7 +191,7 @@ export function Setup() {
       const result = await request<{ ideas: BusinessIdea[] }>("/api/ideas", payload);
       try {
         localStorage.setItem(SEEN_KEY, JSON.stringify([...readSeen(), ...result.ideas.map((i) => i.name.slice(0, 60))].slice(-60)));
-        sessionStorage.setItem(SESSION_IDEAS, JSON.stringify({ location, country, interest, ideas: result.ideas }));
+        sessionStorage.setItem(sessionIdeasKey, JSON.stringify({ location, country, interest, ideas: result.ideas }));
       } catch {}
       setIdeas(result.ideas);
       setOpenIdea("");
@@ -137,6 +206,11 @@ export function Setup() {
   const write = async () => {
     setStep("writing");
     setError("");
+    const activeGoal = (mode === "start" ? START_GOALS : SCALE_GOALS).includes(goal as never)
+      ? goal
+      : mode === "start"
+        ? START_GOALS[0]
+        : SCALE_GOALS[0];
     try {
       const payload =
         mode === "start"
@@ -147,14 +221,14 @@ export function Setup() {
               about: pickedIdea ? `${pickedIdea.name}: ${pickedIdea.pitch}` : customIdea,
               location: location.trim() || undefined,
               country: country.trim() || undefined,
-              goal,
+              goal: activeGoal,
               hard,
             }
           : {
               mode: "scale" as const,
               url: noSite ? "" : url,
               about: noSite ? about : "",
-              goal,
+              goal: activeGoal,
               hard,
             };
       const next = await request<View>("/api/plan", payload);
@@ -162,14 +236,16 @@ export function Setup() {
         localStorage.removeItem(SAVED_SITE);
         localStorage.removeItem(SAVED_MODE);
         localStorage.removeItem(SAVED_IDEA);
-        sessionStorage.removeItem(SESSION_IDEAS);
+        localStorage.removeItem(HANDOFF_KEY);
+        sessionStorage.removeItem(sessionIdeasKey);
+        sessionStorage.removeItem(sessionDraftKey);
       } catch {}
       setState(next);
       redo(false);
       window.scrollTo(0, 0);
     } catch (err) {
       setError((err as Error).message);
-      setStep("hard");
+      setStep("launch");
     }
   };
 
@@ -180,7 +256,7 @@ export function Setup() {
       ? pickedIdea
         ? `Launching “${pickedIdea.name}”`
         : customIdea
-          ? `Launching your idea`
+          ? "Launching your idea"
           : "Starting a new business"
       : noSite
         ? "Scaling your business"
@@ -210,23 +286,23 @@ export function Setup() {
               <div className="mt-10 border-t border-strong">
                 <button
                   type="button"
-                  onClick={() => { setMode("start"); setError(""); setStep("start-pick"); }}
+                  onClick={() => { selectMode("start"); setError(""); setStep("start-pick"); }}
                   className="group flex w-full cursor-pointer items-center justify-between gap-6 border-b border-strong py-7 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4"
                 >
                   <div>
                     <span className="font-display block text-3xl md:text-5xl">Start a new business</span>
-                    <span className="mt-1.5 block text-base text-label">Pick an AI-proof idea or sharpen your own — your 4 AI departments immediately publish your offer page, find real buyers, draft pitches, and build your first quote.</span>
+                    <span className="mt-1.5 block text-base text-label">Pick an AI-proof idea or sharpen your own — your 4 AI departments immediately publish your website, find real buyers, draft pitches, and build your first quote.</span>
                   </div>
                   <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setMode("scale"); setError(""); setStep("scale-business"); }}
+                  onClick={() => { selectMode("scale"); setError(""); setStep("scale-business"); }}
                   className="group flex w-full cursor-pointer items-center justify-between gap-6 border-b border-strong py-7 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4"
                 >
                   <div>
                     <span className="font-display block text-3xl md:text-5xl">Scale an existing business</span>
-                    <span className="mt-1.5 block text-base text-label">Audit your site or describe what you sell — your 4 AI departments go to work automatically on your offer page, real buyer leads, outreach, and quotes.</span>
+                    <span className="mt-1.5 block text-base text-label">Audit your site or describe what you sell — your 4 AI departments go to work automatically on your hosted website, real buyer leads, outreach, and quotes.</span>
                   </div>
                   <ArrowRight className="h-6 w-6 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
                 </button>
@@ -306,8 +382,8 @@ export function Setup() {
                   {hasIdea ? "Sharpen into 3 angles" : "Get my 3 ideas"} <ArrowRight className="h-4 w-4" />
                 </button>
                 {hasIdea && customIdea.trim().length >= 10 && (
-                  <button type="button" disabled={ideaBusy} className="btn btn-quiet !py-4" onClick={() => { setPickedIdea(null); setError(""); setStep("goal"); }}>
-                    Skip straight to my plan
+                  <button type="button" disabled={ideaBusy} className="btn btn-quiet !py-4" onClick={() => { setPickedIdea(null); setError(""); setStep("launch"); }}>
+                    Skip straight to launch
                   </button>
                 )}
                 <button type="button" className={link} disabled={ideaBusy} onClick={() => { setError(""); setStep("mode"); }}>Back</button>
@@ -359,7 +435,7 @@ export function Setup() {
                         </dl>
                       )}
                       <div className="mt-5 flex flex-wrap items-center gap-4">
-                        <button type="button" className="btn btn-accent" disabled={ideaBusy} onClick={() => { setPickedIdea(idea); setError(""); setStep("goal"); window.scrollTo(0, 0); }}>
+                        <button type="button" className="btn btn-accent" disabled={ideaBusy} onClick={() => { setPickedIdea(idea); setError(""); setStep("launch"); window.scrollTo(0, 0); }}>
                           Start this one <ArrowRight className="h-4 w-4" />
                         </button>
                         <button type="button" className={link} aria-expanded={isOpen} onClick={() => setOpenIdea(isOpen ? "" : idea.id)}>
@@ -386,7 +462,7 @@ export function Setup() {
           )}
 
           {step === "scale-business" && (
-            <motion.form key={noSite ? "about" : "url"} {...slide} onSubmit={(e) => { e.preventDefault(); setError(""); setStep("goal"); }}>
+            <motion.form key={noSite ? "about" : "url"} {...slide} onSubmit={(e) => { e.preventDefault(); setError(""); setStep("launch"); }}>
               <h1 className="text-5xl leading-[0.95] md:text-8xl">{noSite ? "Tell us about it" : "What’s your website?"}</h1>
               {noSite ? (
                 <textarea autoFocus required minLength={10} maxLength={1500} rows={4} aria-label="Your business" className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
@@ -405,54 +481,83 @@ export function Setup() {
             </motion.form>
           )}
 
-          {step === "goal" && (
-            <motion.div key="goal" {...slide}>
+          {step === "launch" && (
+            <motion.form key="launch" {...slide} onSubmit={(e) => { e.preventDefault(); void write(); }}>
               <p className="text-sm text-label">{summaryLabel}</p>
-              <h1 className="mt-2 text-5xl leading-[0.95] md:text-8xl">What do you want most?</h1>
-              <div className="mt-10 border-t border-strong">
-                {goals.map((g) => (
-                  <button key={g} type="button" onClick={() => { setGoal(g); setError(""); setStep("hard"); }} className="group flex w-full cursor-pointer items-center justify-between border-b border-strong py-6 text-left transition-[padding,color] duration-300 hover:pl-4 hover:text-accent focus-visible:pl-4">
-                    <span className="font-display text-3xl md:text-4xl">{g}</span><ArrowRight className="h-6 w-6 transition-transform duration-300 group-hover:translate-x-1" />
-                  </button>
-                ))}
+              <h1 className="mt-2 text-4xl leading-[0.98] md:text-7xl">Ready to deploy your 4 departments.</h1>
+              {pickedIdea && (
+                <div className="card mt-6 p-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-3">
+                    <h2 className="text-2xl">{pickedIdea.name}</h2>
+                    <span className="text-sm font-medium text-accent">{pickedIdea.price}</span>
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-label">{pickedIdea.pitch}</p>
+                  {pickedIdea.whyNotAi && (
+                    <p className="mt-3 border-t border-line pt-2.5 text-xs text-muted">
+                      <span className="font-medium text-ink">Why they pay you, not AI:</span> {pickedIdea.whyNotAi}
+                    </p>
+                  )}
+                </div>
+              )}
+              <p className="mt-4 text-label">Pick your top priority — we&rsquo;ve pre-selected the recommended one so you can launch in one click.</p>
+
+              <div className="mt-7 grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Top priority">
+                {goals.map((g, i) => {
+                  const selected = goal === g;
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setGoal(g)}
+                      className={`card flex cursor-pointer items-center justify-between gap-3 p-4 text-left transition-colors ${selected ? "!border-accent" : ""}`}
+                    >
+                      <div>
+                        <span className="block font-medium text-ink">{g}</span>
+                        {i === 0 && <span className="mt-0.5 block text-xs text-muted">Recommended</span>}
+                      </div>
+                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selected ? "border-accent bg-accent text-night" : "border-line"}`}>
+                        {selected && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="mt-6 flex flex-wrap gap-5">
+
+              <label className="label mt-7">
+                Anything specific in your way? <span className="font-normal text-muted">(optional)</span>
+                <textarea
+                  maxLength={1000}
+                  rows={2}
+                  aria-label="What is in your way (optional)"
+                  className="field mt-2"
+                  value={hard}
+                  onChange={(e) => setHard(e.target.value)}
+                  placeholder={mode === "start" ? "e.g. I want to land my first 2 clients this month without cold-calling blind." : "e.g. Visitors leave without booking, or prospects go quiet after receiving a quote."}
+                />
+              </label>
+
+              {error && <p className="bad mt-5" role="alert">{error}</p>}
+
+              <div className="mt-8 flex flex-wrap items-center gap-5">
+                <button className="btn btn-accent !px-8 !py-4 !text-base">
+                  {error ? "Try again" : "Launch my 4 departments"} <ArrowRight className="h-4 w-4" />
+                </button>
                 <button
                   type="button"
                   className={link}
                   onClick={() => {
+                    setError("");
                     if (mode === "start") setStep(ideas.length ? "start-ideas" : "start-pick");
                     else setStep("scale-business");
                   }}
                 >
                   {mode === "start" ? "Change my idea" : noSite ? "Change what I wrote" : `Not ${url}?`}
                 </button>
-                <button type="button" className={link} onClick={() => { setPickedIdea(null); setStep("mode"); }}>
-                  Switch between Start &amp; Scale
+                <button type="button" className={link} onClick={() => { setPickedIdea(null); setError(""); setStep("mode"); }}>
+                  Switch Start / Scale
                 </button>
-              </div>
-            </motion.div>
-          )}
-
-          {step === "hard" && (
-            <motion.form key="hard" {...slide} onSubmit={(e) => { e.preventDefault(); void write(); }}>
-              <p className="text-sm text-label">{summaryLabel} · {goal}</p>
-              <h1 className="mt-2 text-5xl leading-[0.95] md:text-7xl">{mode === "start" ? "What’s the biggest thing in your way?" : "What’s the hardest part right now?"}</h1>
-              <textarea
-                autoFocus
-                maxLength={1000}
-                rows={3}
-                aria-label="The hardest part"
-                className="mt-10 w-full resize-none border-b border-strong bg-transparent pb-3 text-xl outline-none placeholder:text-muted focus:border-accent md:text-2xl"
-                value={hard}
-                onChange={(e) => setHard(e.target.value)}
-                placeholder={mode === "start" ? "I don't know who to message first, or how to price it without sounding cheap." : "People visit the site and leave without asking, or go quiet after I send a price."}
-              />
-              <p className="mt-3 text-sm text-label">{mode === "start" ? "Optional — helps us tailor your first five launch moves." : "A website can’t tell us this, and it shapes your plan the most."}</p>
-              {error && <p className="bad mt-5" role="alert">{error}</p>}
-              <div className="mt-8 flex flex-wrap items-center gap-6">
-                <button className="btn btn-accent !px-7 !py-4 !text-base">{error ? "Try again" : "Launch my 4 departments"} <ArrowRight className="h-4 w-4" /></button>
-                <button type="button" className={link} onClick={() => { setError(""); setStep("goal"); }}>Back</button>
               </div>
             </motion.form>
           )}
@@ -464,7 +569,7 @@ export function Setup() {
               <div className="mt-6">
                 <ThinkingLoader
                   phases={[
-                    "Publishing your live offer page",
+                    "Publishing your live website",
                     "Finding real verified buyers",
                     "Drafting personalized pitches",
                     "Building your first priced quote",

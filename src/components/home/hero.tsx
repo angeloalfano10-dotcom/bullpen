@@ -14,6 +14,7 @@ import { Magnetic } from "@/components/kit/magnetic";
 import { RotatingWord } from "@/components/kit/rotating-word";
 import { SlidingNumber } from "@/components/kit/sliding-number";
 import { useTheme } from "@/components/theme";
+import { tablistKeyDown } from "@/lib/a11y";
 import { SAVED_IDEA, SAVED_MODE, SAVED_SITE } from "@/lib/goals";
 import type { SiteCheck } from "@/lib/site-check";
 import type { BusinessIdea, Mode } from "@/lib/state";
@@ -22,8 +23,24 @@ const SCALE_WORDS = ["agency", "SaaS", "studio", "shop", "bakery", "clinic", "br
 const START_WORDS = ["agency", "studio", "service", "product", "shop", "startup", "brand", "business"];
 const EXAMPLE_URL = "berkshirehathaway.com";
 const EXAMPLE_PROMPT = "B2B sales & operations, Austin TX";
+const EXAMPLE_LOCATION = "Austin, US";
 const SEEN_KEY = "bullpen-seen";
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+const HERO_MODES = ["scale", "start"] as const;
 const ease = [0.22, 1, 0.36, 1] as const;
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        el: HTMLElement,
+        opts: { sitekey: string; theme?: "light" | "dark" | "auto"; callback: (token: string) => void; "expired-callback"?: () => void; "error-callback"?: () => void },
+      ) => string;
+      reset: (id: string) => void;
+      remove: (id: string) => void;
+    };
+  }
+}
 
 const readSeen = (): string[] => {
   try {
@@ -33,6 +50,72 @@ const readSeen = (): string[] => {
   }
 };
 
+function parseLocationParts(raw: string): { town: string; country: string; full: string } {
+  const full = raw.trim() || "Online";
+  const parts = full.split(",").map((s) => s.trim()).filter(Boolean);
+  const town = parts[0] || "Online";
+  const country = parts.length > 1 ? parts[parts.length - 1] : "Global";
+  return { town, country, full };
+}
+
+function TurnstileBox({ theme, onToken }: { theme: "light" | "dark"; onToken: (token: string) => void }) {
+  const hostRef = React.useRef<HTMLDivElement>(null);
+  const widgetId = React.useRef<string | null>(null);
+  const onTokenRef = React.useRef(onToken);
+  onTokenRef.current = onToken;
+
+  React.useEffect(() => {
+    if (!TURNSTILE_SITE_KEY || !hostRef.current) return;
+    let cancelled = false;
+
+    const mountWidget = () => {
+      if (cancelled || !hostRef.current || !window.turnstile) return;
+      if (widgetId.current) {
+        try {
+          window.turnstile.remove(widgetId.current);
+        } catch {}
+      }
+      widgetId.current = window.turnstile.render(hostRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        theme,
+        callback: (token) => onTokenRef.current(token),
+        "expired-callback": () => onTokenRef.current(""),
+        "error-callback": () => onTokenRef.current(""),
+      });
+    };
+
+    if (window.turnstile) {
+      mountWidget();
+    } else {
+      const existing = document.querySelector<HTMLScriptElement>('script[data-turnstile="1"]');
+      if (existing) {
+        existing.addEventListener("load", mountWidget, { once: true });
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+        script.dataset.turnstile = "1";
+        script.addEventListener("load", mountWidget, { once: true });
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (widgetId.current && window.turnstile) {
+        try {
+          window.turnstile.remove(widgetId.current);
+        } catch {}
+        widgetId.current = null;
+      }
+    };
+  }, [theme]);
+
+  if (!TURNSTILE_SITE_KEY) return null;
+  return <div ref={hostRef} className="mt-3" />;
+}
+
 export function Hero() {
   const theme = useTheme();
   const [mode, setMode] = React.useState<Mode>("scale");
@@ -40,6 +123,7 @@ export function Hero() {
   const [prompt, setPrompt] = React.useState("");
   const [location, setLocation] = React.useState("");
   const [ideaStyle, setIdeaStyle] = React.useState<"generate" | "validate">("generate");
+  const [turnstileToken, setTurnstileToken] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [check, setCheck] = React.useState<SiteCheck | null>(null);
@@ -69,12 +153,12 @@ export function Hero() {
     setBusy(true);
     setError("");
     try {
-      const loc = inputLocation.trim() || "Online";
-      const [townPart, countryPart] = loc.split(",").map((s) => s.trim());
-      const payload =
+      const { town, country, full } = parseLocationParts(inputLocation);
+      const base =
         style === "validate"
-          ? { mode: "validate", customIdea: inputPrompt, town: townPart || "Online", location: loc, country: countryPart || "Global" }
-          : { mode: "generate", interest: inputPrompt, town: townPart || "Online", location: loc, country: countryPart || "Global", kind: townPart && townPart.toLowerCase() !== "online" ? "either" : "online", avoid: readSeen() };
+          ? { mode: "validate", customIdea: inputPrompt, town, location: full, country }
+          : { mode: "generate", interest: inputPrompt, town, location: full, country, kind: town.toLowerCase() !== "online" ? "either" : "online", avoid: readSeen() };
+      const payload = turnstileToken ? { ...base, turnstileToken } : base;
       const res = await fetch("/api/ideas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const json = (await res.json().catch(() => null)) as { ideas?: BusinessIdea[]; error?: string } | null;
       if (!res.ok || !json?.ideas?.length) throw new Error(json?.error || "We couldn't generate ideas right now. Try again.");
@@ -136,11 +220,15 @@ export function Hero() {
                   {([["scale", "Scale a business"], ["start", "Start a business"]] as const).map(([key, label]) => (
                     <button
                       key={key}
+                      id={`hero-tab-${key}`}
                       type="button"
                       role="tab"
+                      tabIndex={mode === key ? 0 : -1}
                       aria-selected={mode === key}
+                      aria-controls={`hero-panel-${key}`}
                       disabled={busy}
                       onClick={() => switchMode(key)}
+                      onKeyDown={(e) => tablistKeyDown(e, HERO_MODES, mode, switchMode)}
                       className={`relative cursor-pointer px-4 py-2.5 text-sm font-medium transition-colors ${mode === key ? "text-ink" : "text-muted hover:text-ink"}`}
                     >
                       {mode === key && <motion.span layoutId="hero-mode" transition={spring} className="absolute inset-x-0 bottom-0 h-px bg-ink" />}
@@ -149,66 +237,71 @@ export function Hero() {
                   ))}
                 </div>
 
-                <BorderBeam colorVariant="ocean" staticColors theme={theme} borderRadius={10} duration={busy ? 1.2 : 4} strength={busy ? 1 : 0.75}>
-                  <form onSubmit={submit} className="flex items-center gap-2 rounded-[10px] border border-strong bg-night p-2 pl-4">
-                    {busy && <ThinkingOrb state={mode === "scale" ? "searching" : "solving"} size={32} theme={theme} />}
-                    {mode === "scale" ? (
-                      <input
-                        data-hero-input
-                        required
-                        inputMode="url"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        aria-label="Your website address"
-                        placeholder="yourbusiness.com"
-                        disabled={busy}
-                        className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-muted"
-                        value={url}
-                        onChange={(e) => setUrl(e.target.value)}
-                      />
-                    ) : (
-                      <input
-                        data-hero-input
-                        required
-                        minLength={3}
-                        maxLength={240}
-                        aria-label="Your skills, niche, or rough business idea"
-                        placeholder={ideaStyle === "validate" ? "Your rough idea — e.g. missed-call booking desk for roofing firms" : "Skills or niche — e.g. B2B sales, video shoots, operations"}
-                        disabled={busy}
-                        className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-muted"
-                        value={prompt}
-                        onChange={(e) => setPrompt(e.target.value)}
-                      />
-                    )}
-                    <button className="btn btn-accent shrink-0 !py-3.5 !text-base" disabled={busy}>
-                      {busy ? (mode === "scale" ? "Reading it" : "Building") : mode === "scale" ? "Check it" : "Get 3 ideas"}
-                      {!busy && <ArrowRight className="h-4 w-4" />}
-                    </button>
-                  </form>
-                </BorderBeam>
+                <div id={`hero-panel-${mode}`} role="tabpanel" aria-labelledby={`hero-tab-${mode}`}>
+                  <BorderBeam colorVariant="ocean" staticColors theme={theme} borderRadius={10} duration={busy ? 1.2 : 4} strength={busy ? 1 : 0.75}>
+                    <form onSubmit={submit} className="flex items-center gap-2 rounded-[10px] border border-strong bg-night p-2 pl-4">
+                      {busy && <ThinkingOrb state={mode === "scale" ? "searching" : "solving"} size={32} theme={theme} />}
+                      {mode === "scale" ? (
+                        <input
+                          data-hero-input
+                          required
+                          inputMode="url"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          aria-label="Your website address"
+                          placeholder="yourbusiness.com"
+                          disabled={busy}
+                          className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-muted"
+                          value={url}
+                          onChange={(e) => setUrl(e.target.value)}
+                        />
+                      ) : (
+                        <input
+                          data-hero-input
+                          required
+                          minLength={3}
+                          maxLength={240}
+                          aria-label="Your skills, niche, or rough business idea"
+                          placeholder={ideaStyle === "validate" ? "Your rough idea — e.g. missed-call booking desk for roofing firms" : "Skills or niche — e.g. B2B sales, video shoots, operations"}
+                          disabled={busy}
+                          className="min-w-0 flex-1 bg-transparent py-3 text-lg outline-none placeholder:text-muted"
+                          value={prompt}
+                          onChange={(e) => setPrompt(e.target.value)}
+                        />
+                      )}
+                      <button className="btn btn-accent shrink-0 !py-3.5 !text-base" disabled={busy}>
+                        {busy ? (mode === "scale" ? "Reading it" : "Building") : mode === "scale" ? "Check it" : "Get 3 ideas"}
+                        {!busy && <ArrowRight className="h-4 w-4" />}
+                      </button>
+                    </form>
+                  </BorderBeam>
 
-                {mode === "start" && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <input
-                      maxLength={80}
-                      aria-label="City and country, or leave blank for online"
-                      placeholder="City, Country (or leave blank for online)"
-                      disabled={busy}
-                      className="field !w-auto min-w-[14rem] flex-1 !py-2 !text-sm"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="btn btn-quiet !py-2 !text-xs"
-                      onClick={() => setIdeaStyle(ideaStyle === "generate" ? "validate" : "generate")}
-                    >
-                      {ideaStyle === "generate" ? "Have an idea already?" : "Pick ideas for me"}
-                    </button>
-                  </div>
-                )}
+                  {mode === "start" && (
+                    <>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <input
+                          maxLength={80}
+                          aria-label="City and country, or leave blank for online"
+                          placeholder="City, Country (or leave blank for online)"
+                          disabled={busy}
+                          className="field !w-auto min-w-[14rem] flex-1 !py-2 !text-sm"
+                          value={location}
+                          onChange={(e) => setLocation(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn btn-quiet !py-2 !text-xs"
+                          onClick={() => setIdeaStyle(ideaStyle === "generate" ? "validate" : "generate")}
+                        >
+                          {ideaStyle === "generate" ? "Have an idea already?" : "Pick ideas for me"}
+                        </button>
+                      </div>
+                      <TurnstileBox theme={theme} onToken={setTurnstileToken} />
+                    </>
+                  )}
+                </div>
 
                 {busy && mode === "start" && (
                   <div className="mt-4">
@@ -231,7 +324,17 @@ export function Hero() {
                 ) : (
                   <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-label">
                     <span>Free AI-proof blueprints, no account needed.</span>
-                    <button type="button" disabled={busy} className="cursor-pointer underline underline-offset-4 hover:text-ink" onClick={() => { setPrompt(EXAMPLE_PROMPT); void runIdeas(EXAMPLE_PROMPT, location || "Austin, US", "generate"); }}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="cursor-pointer underline underline-offset-4 hover:text-ink"
+                      onClick={() => {
+                        const targetLoc = location.trim() || EXAMPLE_LOCATION;
+                        setPrompt(EXAMPLE_PROMPT);
+                        setLocation(targetLoc);
+                        void runIdeas(EXAMPLE_PROMPT, targetLoc, "generate");
+                      }}
+                    >
                       Try an example
                     </button>
                   </p>
@@ -251,9 +354,26 @@ export function Hero() {
   );
 }
 
+async function createHandoff(payload: { mode: Mode; site?: string; idea?: BusinessIdea }): Promise<string | null> {
+  try {
+    const res = await fetch("/api/handoff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as { id?: string } | null;
+    return json?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function Report({ check, again }: { check: SiteCheck; again: () => void }) {
+  const router = useRouter();
   const [score, setScore] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
+  const [continuing, setContinuing] = React.useState(false);
   React.useEffect(() => {
     const timer = setTimeout(() => setScore(check.score), 250);
     return () => clearTimeout(timer);
@@ -262,18 +382,28 @@ function Report({ check, again }: { check: SiteCheck; again: () => void }) {
   const right = check.findings.filter((f) => f.ok);
 
   const shareText = `Just audited ${check.host} on Bullpen — scored ${check.score}/100 with ${wrong.length} concrete ${wrong.length === 1 ? "fix" : "fixes"} to tackle.`;
-  const shareUrl = typeof window !== "undefined" ? window.location.origin : "";
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const shareUrl = check.auditId && origin ? `${origin}/audit/${check.auditId}` : origin;
   const xIntent = `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
 
   const copyAudit = async () => {
     const summary = [
       `${check.host} — ${check.score}/100`,
+      shareUrl ? `Full scorecard: ${shareUrl}` : "",
       ...wrong.map((f) => `- Fix: ${f.title}`),
       ...right.slice(0, 4).map((f) => `+ Good: ${f.title}`),
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
     await navigator.clipboard.writeText(summary);
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
+  };
+
+  const getPlan = async () => {
+    setContinuing(true);
+    const id = await createHandoff({ mode: "scale", site: check.url });
+    router.push(id ? `/signup?mode=scale&handoff=${encodeURIComponent(id)}` : "/signup?mode=scale");
   };
 
   return (
@@ -284,7 +414,9 @@ function Report({ check, again }: { check: SiteCheck; again: () => void }) {
         <p className="mt-4 text-lg text-label">out of 100, from {check.findings.length} things we measured on your page.</p>
         <div className="mt-7 flex flex-wrap items-center gap-3">
           <Magnetic intensity={0.25} range={120}>
-            <Link href="/signup?mode=scale" className="btn btn-accent !px-7 !py-4 !text-base">Get my growth plan <ArrowRight className="h-4 w-4" /></Link>
+            <button type="button" disabled={continuing} onClick={() => void getPlan()} className="btn btn-accent !px-7 !py-4 !text-base">
+              {continuing ? "Opening…" : "Get my growth plan"} <ArrowRight className="h-4 w-4" />
+            </button>
           </Magnetic>
           <a href={xIntent} target="_blank" rel="noreferrer" className="btn btn-quiet !py-3.5"><Share2 className="h-4 w-4" /> Share on X</a>
           <button type="button" className="btn btn-quiet !py-3.5" onClick={copyAudit}>
@@ -319,14 +451,17 @@ function Report({ check, again }: { check: SiteCheck; again: () => void }) {
 function IdeaPreview({ ideas, busy, error, more, again }: { ideas: BusinessIdea[]; busy: boolean; error: string; more: () => void; again: () => void }) {
   const router = useRouter();
   const [open, setOpen] = React.useState("");
+  const [launchingId, setLaunchingId] = React.useState("");
 
-  const launch = (idea: BusinessIdea) => {
+  const launch = async (idea: BusinessIdea) => {
+    setLaunchingId(idea.id);
     try {
       localStorage.setItem(SAVED_MODE, "start");
       localStorage.setItem(SAVED_IDEA, JSON.stringify(idea));
       localStorage.removeItem(SAVED_SITE);
     } catch {}
-    router.push("/signup?mode=start");
+    const id = await createHandoff({ mode: "start", idea });
+    router.push(id ? `/signup?mode=start&handoff=${encodeURIComponent(id)}` : "/signup?mode=start");
   };
 
   return (
@@ -392,8 +527,8 @@ function IdeaPreview({ ideas, busy, error, more, again }: { ideas: BusinessIdea[
               )}
 
               <div className="mt-auto flex flex-wrap items-center gap-3 pt-6">
-                <button type="button" className="btn btn-accent flex-1" disabled={busy} onClick={() => launch(idea)}>
-                  Launch this idea <ArrowRight className="h-4 w-4" />
+                <button type="button" className="btn btn-accent flex-1" disabled={busy || Boolean(launchingId)} onClick={() => void launch(idea)}>
+                  {launchingId === idea.id ? "Opening…" : "Launch this idea"} <ArrowRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"

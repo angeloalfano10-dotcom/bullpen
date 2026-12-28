@@ -203,30 +203,30 @@ export const richPageZod = z.object({
 export type RichPageDraft = Omit<Page, "slug" | "contact" | "published">;
 
 export function normalizeRichPage(
-  raw: z.infer<typeof richPageZod>,
+  raw: Partial<z.infer<typeof richPageZod>>,
   fallbacks?: { points?: string[]; price?: string; button?: string; location?: string }
 ): RichPageDraft {
-  const points = raw.points.filter(Boolean).slice(0, 6);
+  const points = (raw.points ?? []).filter(Boolean).slice(0, 6);
   const finalPoints = points.length ? points : (fallbacks?.points ?? []).filter(Boolean).slice(0, 6);
-  const proofStats = raw.proofStats.filter((s) => s.value && s.label).slice(0, 4);
-  const steps = raw.steps.filter((s) => s.title && s.detail).slice(0, 4);
-  const packages = raw.packages
-    .filter((p) => p.name && p.price)
+  const proofStats = (raw.proofStats ?? []).filter((s) => s?.value && s?.label).slice(0, 4);
+  const steps = (raw.steps ?? []).filter((s) => s?.title && s?.detail).slice(0, 4);
+  const packages = (raw.packages ?? [])
+    .filter((p) => p?.name && p?.price)
     .slice(0, 3)
     .map((p) => ({
       name: p.name,
       price: p.price,
-      summary: p.summary,
-      deliverables: p.deliverables.filter(Boolean).slice(0, 6),
+      summary: p.summary ?? "",
+      deliverables: (p.deliverables ?? []).filter(Boolean).slice(0, 6),
       ...(p.featured ? { featured: true } : {}),
     }));
-  const faqs = raw.faqs.filter((f) => f.q && f.a).slice(0, 6);
+  const faqs = (raw.faqs ?? []).filter((f) => f?.q && f?.a).slice(0, 6);
 
   return {
-    theme: raw.theme as PageTheme,
+    theme: ((raw.theme && (PAGE_THEMES as readonly string[]).includes(raw.theme) ? raw.theme : "editorial-dark") as PageTheme),
     ...(raw.badge ? { badge: raw.badge } : {}),
-    headline: raw.headline,
-    subheadline: raw.subheadline,
+    headline: raw.headline ?? "",
+    subheadline: raw.subheadline ?? "",
     points: finalPoints,
     ...(proofStats.length ? { proofStats } : {}),
     ...(steps.length ? { steps } : {}),
@@ -375,6 +375,8 @@ async function writeStartPlan(input: WritePlanInput): Promise<Plan> {
       effort: "none",
       maxTokens: 6500,
       maxAttempts: 2,
+      timeoutMs: 45_000,
+      route: "plan.start",
       schema: startSchema,
       messages: [
         { role: "system", content: START_BAR },
@@ -481,13 +483,18 @@ async function writeScalePlan(input: WritePlanInput): Promise<Plan> {
     siteAudit,
   ].filter(Boolean);
 
+  const hasRichSite = Boolean(site && !site.check.partial && site.text.length > 600);
+
   for (let attempt = 1; ; attempt++) {
     const answer = await complete({
       effort: "none",
       maxTokens: 6000,
       maxAttempts: 2,
-      // Live market context on attempt 1; dropped on retry if it caused an issue.
-      web: attempt === 1,
+      timeoutMs: 45_000,
+      route: "plan.scale",
+      // Skip web search when the scraped site already gave rich text (#49); otherwise cap webResults at 3 on attempt 1.
+      web: attempt === 1 && !hasRichSite,
+      ...(attempt === 1 && !hasRichSite ? { webResults: 3 } : {}),
       schema: scaleSchema,
       messages: [
         { role: "system", content: SCALE_BAR },
@@ -547,6 +554,10 @@ export async function writeNextWave(input: { state: State; goal?: string; hard?:
   const completed = state.fixes
     .map((f) => `- ${f.title} (${state.checked.includes(f.id) ? "live" : "planned"}): ${f.get}`)
     .join("\n");
+  const pastFixTitles = (state.pastPlans ?? [])
+    .flatMap((p) => p.fixes.map((f) => `- ${f.title} (${p.goal})`))
+    .slice(0, 25)
+    .join("\n");
   const doneWork = state.tasks
     .filter((t) => t.status === "done")
     .slice(0, 8)
@@ -564,7 +575,8 @@ export async function writeNextWave(input: { state: State; goal?: string; hard?:
     `Current focus: ${goal || b.goal || "More paying customers"}.`,
     hard ? `What feels hardest right now: ${hard}` : "",
     `Traction so far: ${state.customers.length} customers in CRM (${state.customers.filter((c) => c.stage === "won").length} won), ${state.quotes.length} quotes, offer page ${state.page?.published ? "published" : "draft"}.`,
-    completed ? `Previous plan moves (DO NOT REPEAT THESE):\n${completed}` : "",
+    completed ? `Current plan moves (DO NOT REPEAT THESE):\n${completed}` : "",
+    pastFixTitles ? `Archived past plan moves (DO NOT REPEAT THESE EITHER):\n${pastFixTitles}` : "",
     doneWork ? `Completed team deliverables:\n${doneWork}` : "",
     state.site
       ? `Website ${state.site.host} (${state.site.score}/100). Remaining gaps: ${state.site.findings
@@ -584,6 +596,8 @@ export async function writeNextWave(input: { state: State; goal?: string; hard?:
       effort: "none",
       maxTokens: 4500,
       maxAttempts: 2,
+      timeoutMs: 40_000,
+      route: "plan.wave",
       schema: waveSchema,
       messages: [
         { role: "system", content: WAVE_BAR },

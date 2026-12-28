@@ -5,6 +5,7 @@ import * as React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import SpotlightCard from "@/components/kit/spotlight-card";
 import { useTheme } from "@/components/theme";
+import { tablistKeyDown } from "@/lib/a11y";
 import { TEAM } from "@/lib/team";
 import type { AgentId } from "@/lib/state";
 
@@ -16,10 +17,37 @@ const WORK: Record<"scale" | "start", Record<AgentId, { title: string; lines: [s
     maya: { title: "Message to last year's customers", lines: [["Text", "Hi Priya, it's Dan at Northside Cycles. We serviced your bike last spring, so it's about due. Want me to hold you a morning this week? You'd have it back by evening."], ["If there's no reply", "One more, four days later. Then leave it."]] },
   },
   start: {
-    elena: { title: "Your day-one offer", lines: [["First product, $450 flat", "A 48-hour Google Business & website conversion tune-up for local clinics — clear deliverable, zero vague retainers."], ["Free sample hook", "A 90-second teardown video of their current booking flow before they pay a cent."], ["Upsell, $190/mo", "Monthly review replies, offer refreshes, and tracking once the first win lands."]] },
-    marcus: { title: "Your first 10 verified leads", lines: [["Harbour Dental", "No online booking link on mobile. Direct contact found: reception@harbourdental.example."], ["Westside Physio", "Zero pricing shown, 4.9★ on Maps but no reviews on homepage. WhatsApp link verified."], ["Why start here", "Each site opened live just now with a concrete gap you can point to in line one."]] },
-    sam: { title: "Your hosted launch page", lines: [["Headline", "Turn missed mobile visitors into booked patients in 48 hours."], ["Offer bullets", "Mobile speed & booking fix · Clear treatment pricing block · 48-hour delivery, $450 flat."], ["Live form", "Every enquiry lands straight in Customers with instant follow-up."]] },
-    maya: { title: "First outreach message", lines: [["Email / DM", "Hi Dr. Patel — tried booking on Harbour Dental from my phone and hit a dead phone-only form. I recorded a 60-second fix showing how to capture after-hours enquiries. Want me to send it over?"], ["Follow-up", "Scheduled automatically for 3 days later so nobody slips through."]] },
+    elena: {
+      title: "Your day-one AI-proof offer",
+      lines: [
+        ["Dead-quote recovery desk", "12% of closed contract value on revived estimates ($0 upfront) or $1,500/mo flat for Austin HVAC & roofing contractors."],
+        ["Why they pay you, not ChatGPT", "ChatGPT cannot dial 60 cold estimates, handle financing objections on the phone, and lock an install slot on the calendar."],
+        ["First client quote ready", "30-day pilot proposal ($1,500) + 12% recovered-revenue bonus, ready for clients to sign and pay deposit online."],
+      ],
+    },
+    marcus: {
+      title: "Your first real Austin buyers",
+      lines: [
+        ["Summit Roofing & Sheet Metal", "Verified Austin contractor · sales@summitroofing.example · MX-verified inbox & direct office line."],
+        ["Hill Country Air & Heat", "Verified local HVAC operator · 4.8★ reviews, no quote follow-up process mentioned on site."],
+        ["Zero directory noise", "Every prospect is scraped live and checked for ICP fit — no software blogs, aggregators, or dead forms."],
+      ],
+    },
+    sam: {
+      title: "Your hosted multi-section website",
+      lines: [
+        ["Headline", "Turn dead estimates into booked Austin installs — without adding office staff."],
+        ["Built-in sections", "Proof metrics, 3-step recovery workflow, transparent packages, zero-risk guarantee, FAQ, and enquiry form."],
+        ["Live immediately", "Auto-published at your own link with instant enquiry alerts and booking handoff."],
+      ],
+    },
+    maya: {
+      title: "Personalized buyer outreach",
+      lines: [
+        ["Email to Summit Roofing", "Hi Mark — noticed Summit handles hail and metal roof replacements across South Austin. Most crews leave $40k+ sitting in unreturned quotes every quarter. Open to a 10-day pilot where we call 25 dead estimates and you only pay when one closes?"],
+        ["3-step follow-up sequence", "Day 0 opener, Day 3 check-in, Day 7 gentle close — drafted for approval or auto-sent within your daily cap."],
+      ],
+    },
   },
 };
 
@@ -38,9 +66,21 @@ export function Bench() {
         </div>
       </div>
       <div className="mt-14 grid gap-8 md:grid-cols-[1fr_1.25fr] md:gap-16">
-        <div role="tablist" aria-label="Your team" className="border-t border-strong">
+        <div role="tablist" aria-label="Your team" aria-orientation="vertical" className="border-t border-strong">
           {TEAM.map((a) => (
-            <button key={a.id} role="tab" aria-selected={who === a.id} onClick={() => setWho(a.id)} onPointerEnter={(e) => e.pointerType === "mouse" && setWho(a.id)} className="group block w-full cursor-pointer border-b border-strong py-5 text-left">
+            <button
+              key={a.id}
+              id={`bench-tab-${a.id}`}
+              type="button"
+              role="tab"
+              tabIndex={who === a.id ? 0 : -1}
+              aria-selected={who === a.id}
+              aria-controls={`bench-panel-${a.id}`}
+              onClick={() => setWho(a.id)}
+              onKeyDown={(e) => tablistKeyDown(e, TEAM.map((t) => t.id), who, setWho, true)}
+              onPointerEnter={(e) => e.pointerType === "mouse" && setWho(a.id)}
+              className="group block w-full cursor-pointer border-b border-strong py-5 text-left"
+            >
               <span className={`font-display block text-4xl transition-[padding,opacity] duration-300 md:text-5xl ${who === a.id ? "pl-3 md:pl-5" : "opacity-55"}`}>{a.name}</span>
               <span className={`block text-label transition-[padding] duration-300 ${who === a.id ? "pl-3 md:pl-5" : ""}`}>{a.does}</span>
             </button>
@@ -48,7 +88,16 @@ export function Bench() {
         </div>
         <SpotlightCard theme={theme} spotlightColor={theme === "dark" ? "#93a7ff" : "#2b41d8"} spotlightSize={380} className="!rounded-lg !p-7 md:min-h-[30rem] md:!p-12" style={{ "--spotlight-card-surface": "var(--color-night)", "--spotlight-card-border": "var(--color-strong)" } as React.CSSProperties}>
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={`${mode}-${who}`} role="tabpanel" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
+            <motion.div
+              key={`${mode}-${who}`}
+              id={`bench-panel-${who}`}
+              role="tabpanel"
+              aria-labelledby={`bench-tab-${who}`}
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+            >
               <h3 className="text-3xl md:text-5xl">{work.title}</h3>
               <dl className="mt-8 space-y-6">
                 {work.lines.map(([term, text]) => <div key={term}><dt className="font-medium">{term}</dt><dd className="mt-1 max-w-prose text-lg leading-relaxed text-label">{text}</dd></div>)}
@@ -57,7 +106,7 @@ export function Bench() {
           </AnimatePresence>
         </SpotlightCard>
       </div>
-      <p className="mt-5 text-sm text-label">{mode === "start" ? "Sample day-one deliverables for a brand-new productized service. The team is AI; you decide what goes live." : "Sample work for our made-up bike shop. The team is AI; you decide what goes live."}</p>
+      <p className="mt-5 text-sm text-label">{mode === "start" ? "Sample day-one deliverables for a Dead-Quote Recovery Desk in Austin. The team is AI; you decide what goes live." : "Sample work for an existing local business. The team is AI; you decide what goes live."}</p>
     </section>
   );
 }

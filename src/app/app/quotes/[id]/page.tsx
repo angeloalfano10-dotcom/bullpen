@@ -8,11 +8,11 @@ import { ArrowLeft, Check, Copy, Eye, Files, Mail, MessageCircle, Plus, Send, X 
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
 import { QuoteView } from "@/components/quote-view";
-import { CURRENCIES, money, niceDay, total } from "@/lib/money";
+import { CURRENCIES, money, niceDay, total, whatsappNumber } from "@/lib/money";
 import type { Quote } from "@/lib/state";
 import type { View } from "@/lib/view";
 
-type Draft = Pick<Quote, "id" | "customerId" | "title" | "intro" | "lines" | "note" | "currency" | "paymentLink">;
+type Draft = Pick<Quote, "id" | "customerId" | "title" | "intro" | "lines" | "note" | "currency" | "paymentLink" | "validUntil">;
 const line = (text = "", qty = 1, price = 0) => ({ id: crypto.randomUUID(), text, qty, price });
 
 export default function QuotePage() {
@@ -100,6 +100,7 @@ function Editor({ saved }: { saved: Quote }) {
     note: saved.note,
     currency: saved.currency,
     paymentLink: saved.paymentLink ?? state.business?.paymentLink ?? "",
+    validUntil: saved.validUntil ?? "",
   }));
   const [busy, setBusy] = React.useState(false);
   const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved">("idle");
@@ -122,21 +123,50 @@ function Editor({ saved }: { saved: Quote }) {
     setAddingCustomer(false);
   };
 
-  const store = async () => {
+  const latestRef = React.useRef(q);
+  latestRef.current = q;
+  const dirtyRef = React.useRef(false);
+
+  const store = async (draft: Draft = latestRef.current) => {
     setSaveState("saving");
-    const ok = await act({ type: "saveQuote", quote: q });
+    const ok = await act({ type: "saveQuote", quote: draft });
+    if (ok) dirtyRef.current = false;
     setSaveState(ok ? "saved" : "idle");
     return ok;
   };
 
-  // Keeps the draft as you type.
+  // Keeps the draft as you type, and flushes pending edits cleanly on unmount (#78).
   const first = React.useRef(true);
   React.useEffect(() => {
     if (first.current) return void (first.current = false);
+    dirtyRef.current = true;
     setSaveState("saving");
-    const timer = setTimeout(() => void store(), 900);
+    const timer = setTimeout(() => void store(latestRef.current), 900);
     return () => clearTimeout(timer);
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  React.useEffect(() => {
+    return () => {
+      if (dirtyRef.current) {
+        void fetch("/api/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "saveQuote", quote: latestRef.current }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (saveState !== "saving") return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [saveState]);
 
   const missing = q.lines.some((l) => l.text.trim() && !l.price);
   const canSend = Boolean(q.customerId && q.title.trim()) && total(q) > 0;
@@ -180,7 +210,18 @@ function Editor({ saved }: { saved: Quote }) {
               <input aria-label="What they get" maxLength={300} className="field col-span-3 sm:col-span-1" value={l.text} onChange={(e) => change(l.id, { text: e.target.value })} />
               <input aria-label="How many" type="number" min={1} max={9999} className="field" value={l.qty} onChange={(e) => change(l.id, { qty: Math.min(9999, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
               <input aria-label="Price each" type="number" min={0} max={1e8} step="any" className={`field ${l.text.trim() && !l.price ? "!border-accent" : ""}`} value={l.price || ""} placeholder="0" onChange={(e) => change(l.id, { price: Math.min(1e8, Math.max(0, Number(e.target.value) || 0)) })} />
-              <button className="cursor-pointer p-1 text-muted hover:text-ink" aria-label="Remove this line" onClick={() => set({ lines: q.lines.filter((x) => x.id !== l.id) })}><X className="h-4 w-4" /></button>
+              <button
+                type="button"
+                className="cursor-pointer p-1 text-muted hover:text-ink"
+                aria-label={q.lines.length <= 1 ? "Clear this line" : "Remove this line"}
+                onClick={() =>
+                  set({
+                    lines: q.lines.length <= 1 ? [line()] : q.lines.filter((x) => x.id !== l.id),
+                  })
+                }
+              >
+                <X className="h-4 w-4" />
+              </button>
             </li>
           ))}
         </ul>
@@ -192,9 +233,14 @@ function Editor({ saved }: { saved: Quote }) {
       </div>
 
       <label className="label mt-8">What happens next, and any terms<textarea rows={3} maxLength={1500} className="field mt-1.5" value={q.note} onChange={(e) => set({ note: e.target.value })} placeholder="50% to book the date, the rest on delivery. This price holds for 30 days." /></label>
-      <label className="label mt-4">Payment / deposit link <span className="font-normal text-muted">(optional — shown right after they accept)</span>
-        <input type="url" maxLength={300} className="field mt-1.5" value={q.paymentLink ?? ""} onChange={(e) => set({ paymentLink: e.target.value })} placeholder="https://buy.stripe.com/..." />
-      </label>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <label className="label">Payment / deposit link <span className="font-normal text-muted">(optional)</span>
+          <input type="url" maxLength={300} className="field mt-1.5" value={q.paymentLink ?? ""} onChange={(e) => set({ paymentLink: e.target.value })} placeholder="https://buy.stripe.com/..." />
+        </label>
+        <label className="label">Valid until <span className="font-normal text-muted">(optional expiry date)</span>
+          <input type="date" className="field mt-1.5" value={q.validUntil ?? ""} onChange={(e) => set({ validUntil: e.target.value })} />
+        </label>
+      </div>
       <div className="mt-8 flex flex-wrap items-center gap-5">
         <button className="btn btn-accent !px-6 !py-3.5 !text-base" disabled={busy || !canSend} onClick={async () => { setBusy(true); if (await store()) await act({ type: "sendQuote", id: q.id }); setBusy(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Get the link to send</button>
         <button className="cursor-pointer text-sm text-muted underline underline-offset-4" onClick={async () => { if (confirm("Delete this quote?") && (await act({ type: "deleteQuote", id: q.id }))) router.replace("/app/quotes"); }}>Delete</button>
@@ -220,7 +266,8 @@ function Sent({ quote: q }: { quote: Quote }) {
   const c = state.customers.find((x) => x.id === q.customerId);
   const url = `${window.location.origin}/q/${q.id}`;
   const message = `Hi ${c?.name ?? ""},\n\nHere's your quote for ${q.title}:\n${url}\n\nYou can accept it right there, or reply with any questions.\n\n${state.business?.name ?? ""}`;
-  const whatsapp = c?.phone && (c.phone.trim().startsWith("+") || c.phone.startsWith("00")) ? c.phone.replace(/\D/g, "").replace(/^00/, "") : "";
+  const emailReady = state.emailReadiness?.ready ?? state.emailConfigured;
+  const whatsapp = whatsappNumber(c?.whatsapp || c?.phone);
 
   React.useEffect(() => void reload(), [reload]);
 
@@ -276,12 +323,12 @@ function Sent({ quote: q }: { quote: Quote }) {
       </p>
       {q.status === "sent" && (
         <div className="mt-6 flex flex-wrap gap-2">
-          {c?.email && state.emailConfigured && (
+          {c?.email && emailReady && (
             <button className="btn btn-accent" disabled={emailing} onClick={emailQuote}>
               {emailed ? <><Check className="h-4 w-4" /> Emailed</> : <><Send className="h-4 w-4" /> {emailing ? "Sending…" : "Email quote to client"}</>}
             </button>
           )}
-          <button className={`btn ${c?.email && state.emailConfigured ? "btn-quiet" : "btn-accent"}`} onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy the link"}</button>
+          <button className={`btn ${c?.email && emailReady ? "btn-quiet" : "btn-accent"}`} onClick={async () => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied" : "Copy the link"}</button>
           {c?.email && <a className="btn btn-quiet" href={`mailto:${c.email}?subject=${encodeURIComponent(q.title)}&body=${encodeURIComponent(message)}`}><Mail className="h-4 w-4" /> Email app</a>}
           <a className="btn btn-quiet" target="_blank" rel="noreferrer" href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(message)}`}><MessageCircle className="h-4 w-4" /> WhatsApp</a>
           <a className="btn btn-quiet" href={`/q/${q.id}?preview`} target="_blank" rel="noreferrer"><Eye className="h-4 w-4" /> See what they see</a>
@@ -302,6 +349,24 @@ function Sent({ quote: q }: { quote: Quote }) {
         </div>
       )}
       {dupError && <p className="bad mt-4" role="alert">{dupError}</p>}
+      {q.questions && q.questions.length > 0 && (
+        <section className="card mt-6 p-5" aria-label="Client questions">
+          <h2 className="text-xl">Client questions ({q.questions.length})</h2>
+          <ul className="mt-3 space-y-3 border-t border-line pt-3">
+            {q.questions.map((item, idx) => (
+              <li key={idx} className="text-sm">
+                <p className="whitespace-pre-wrap text-label">{item.text}</p>
+                <p className="mt-1 text-xs text-muted">{niceDay(item.at)}</p>
+              </li>
+            ))}
+          </ul>
+          {c && (
+            <Link href={`/app/customers/${c.id}`} className="btn btn-quiet mt-4 !px-3 !py-1.5 !text-xs">
+              Reply to {c.name}
+            </Link>
+          )}
+        </section>
+      )}
       <div className="card mt-10 p-6 md:p-10"><QuoteView quote={q} from={state.business?.name ?? ""} to={c?.name ?? ""} /></div>
       <button className="mt-6 cursor-pointer text-sm text-muted underline underline-offset-4" onClick={async () => { if (confirm("Delete this quote? The link will stop working.") && (await act({ type: "deleteQuote", id: q.id }))) router.replace("/app/quotes"); }}>Delete this quote</button>
     </div>

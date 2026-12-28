@@ -188,14 +188,22 @@ const LOCAL_KINDS = [
 
 /** Strict programmatic blocklist rejecting AI-commodity offers buyers can do themselves in ChatGPT. */
 const BANNED =
-  /\b(landing page rebuild|one[- ]page (site|website)|website (rebuild|redesign|setup)|page rebuild|storefront (setup|launch)|gumroad|shopify (setup|launch)|stripe storefront|checklist kit|calculator kit|lead[- ]magnet|notion template|airtable template|pdf kit|copywriting|blog writing|newsletter writing|social media posts?|captions?|content calendar|logo design|brand kit|flyer design|brochure design|menu clean[- ]?up|basic seo audit|chatbot (setup|widget|builder)|review repl(y|ies)|whatsapp template|photo retouch)\b/i;
+  /\b(landing page rebuild|one[- ]page (site|website)|website (rebuild|redesign|setup)|page rebuild|storefront (setup|launch)|gumroad|shopify (setup|launch)|stripe storefront|checklist kit|calculator kit|lead[- ]magnet|notion template|airtable template|pdf kit|copywriting|blog writing|newsletter writing|social media (posts?|management)|captions?|content (calendar|agency)|ai automation agency|ugc packages?|logo design|brand kit|flyer design|brochure design|menu clean[- ]?up|basic seo audit|chatbot (setup|widget|builder)|review repl(y|ies)|whatsapp template|photo retouch)\b/i;
+
+/** Unbiased Fisher-Yates shuffle. */
+function shuffle<T>(arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 function pickKinds(kind: IdeaKind, location: string): string[] {
   const isOnlineLoc = /^(online|remote|worldwide|global|anywhere|internet)$/i.test(location.trim());
-  const shuffle = (arr: string[]) => [...arr].sort(() => Math.random() - 0.5);
   if (kind === "local") return shuffle(LOCAL_KINDS).slice(0, 3);
   if (kind === "online" || isOnlineLoc) return shuffle(ONLINE_KINDS).slice(0, 3);
-  // "either": mix of high-margin remote/cash-recovery and on-site execution.
   return shuffle([...shuffle(ONLINE_KINDS).slice(0, 2), ...shuffle(LOCAL_KINDS).slice(0, 2)]).slice(0, 3);
 }
 
@@ -208,13 +216,14 @@ function makeId(name: string, idx: number): string {
   return `idea-${slug || idx + 1}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> {
+export async function findIdeas(input: FindIdeasInput, signal?: AbortSignal): Promise<BusinessIdea[]> {
   const mode = input.mode === "validate" && input.customIdea?.trim() ? "validate" : "generate";
   const country = input.country?.trim() || "United States";
   const location = (input.location ?? input.town ?? "").trim() || (input.kind === "online" ? "Online" : country);
   const interest = (input.interest ?? input.skills ?? "").trim() || "(none given)";
   const kind: IdeaKind = input.kind ?? (/^(online|remote|worldwide|global)$/i.test(location) ? "online" : "either");
-  const avoid = (input.avoid ?? []).filter(Boolean).slice(0, 30);
+  const avoid = (input.avoid ?? []).map((a) => a.trim()).filter(Boolean).slice(0, 30);
+  const avoidSet = new Set(avoid.map((a) => a.toLowerCase()));
   const defaultCurrency = countryCurrency(country);
 
   const kindRule =
@@ -250,6 +259,9 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
       effort: "none",
       maxTokens: 5500,
       maxAttempts: 2,
+      timeoutMs: 35_000,
+      signal,
+      route: mode === "validate" ? "ideas.validate" : "ideas.generate",
       schema,
       messages: [
         { role: "system", content: system },
@@ -259,11 +271,13 @@ export async function findIdeas(input: FindIdeasInput): Promise<BusinessIdea[]> 
 
     try {
       const raw = parsedSchema.parse(readJson(reply.text)).ideas;
-      const filtered =
-        mode === "generate"
-          ? raw.filter((i) => !BANNED.test(`${i.name} ${i.pitch} ${i.whatTheyGet}`))
-          : raw;
-      if (filtered.length < (attempt < 2 ? 3 : 1)) throw new Error("banned or commodity ideas");
+      // Apply BANNED commodity filter to BOTH generate and validate modes, plus case-normalized avoid dedupe.
+      const filtered = raw.filter(
+        (i) =>
+          !BANNED.test(`${i.name} ${i.pitch} ${i.whatTheyGet}`) &&
+          !avoidSet.has(i.name.trim().toLowerCase())
+      );
+      if (filtered.length < (attempt < 2 ? 3 : 1)) throw new Error("banned or duplicate ideas");
 
       return filtered
         .slice(0, 3)

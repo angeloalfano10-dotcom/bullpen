@@ -29,9 +29,9 @@ import { useApp } from "@/components/app";
 import { enter } from "@/components/fx";
 import { SlidingNumber } from "@/components/kit/sliding-number";
 import { useTheme } from "@/components/theme";
-import { day, money, niceDay, total, totals } from "@/lib/money";
+import { day, money, niceDay, total, totals, whatsappNumber } from "@/lib/money";
 import { progress } from "@/lib/progress";
-import type { AgentId, Customer, Task, TaskKind } from "@/lib/state";
+import { isOutreachLog, type AgentId, type Customer, type Task, type TaskKind } from "@/lib/state";
 import { agent, TEAM } from "@/lib/team";
 import { todos } from "@/lib/today";
 
@@ -56,16 +56,6 @@ const COMMAND_CHIPS: Record<AgentId, { start: string[]; scale: string[] }> = {
   },
 };
 
-function whatsappNumber(phone: string): string {
-  const trimmed = phone.trim();
-  if (!trimmed) return "";
-  if (trimmed.startsWith("+") || trimmed.startsWith("00")) {
-    return trimmed.replace(/\D/g, "").replace(/^00/, "");
-  }
-  const digits = trimmed.replace(/\D/g, "");
-  return digits.length >= 10 ? digits : "";
-}
-
 function Sparkline({ values }: { values: number[] }) {
   const max = Math.max(1, ...values);
   const w = 120;
@@ -82,7 +72,7 @@ function Sparkline({ values }: { values: number[] }) {
 }
 
 export default function Dashboard() {
-  const { state, act, reload } = useApp();
+  const { state, act } = useApp();
   const router = useRouter();
   const theme = useTheme();
 
@@ -104,19 +94,13 @@ export default function Dashboard() {
   const remaining = Math.max(0, quota.limit - quota.used);
   const lowQuota = quota.used >= quota.limit - 3;
 
-  // Sprint tracking & auto-polling every 3.5s while any department task is running or queued.
+  // Sprint tracking (live polling is handled centrally by AppFrame with visibility-aware backoff).
   const sprint = state.sprint;
   const sprintTasks: Task[] = sprint
     ? sprint.taskIds.map((id) => state.tasks.find((t) => t.id === id)).filter((t): t is Task => Boolean(t))
     : [];
   const sprintActive = sprintTasks.some((t) => t.status === "running" || t.status === "queued");
   const sprintDoneCount = sprintTasks.filter((t) => t.status === "done").length;
-
-  React.useEffect(() => {
-    if (!sprintActive) return;
-    const timer = setInterval(() => void reload(), 3500);
-    return () => clearInterval(timer);
-  }, [sprintActive, reload]);
 
   // Weekly free site recheck.
   const checked = state.site?.history.at(-1)?.at;
@@ -130,7 +114,8 @@ export default function Dashboard() {
   // Core derived metrics.
   const draftBuyers = state.customers.filter((c) => Boolean(c.draftMessage) && c.stage !== "lost");
   const newLeadCount = state.customers.filter((c) => c.stage === "new").length;
-  const contactedCount = state.customers.filter((c) => c.log.some((l) => l.text.startsWith("You wrote:"))).length;
+  const contactedCount = state.customers.filter((c) => c.log.some((l) => isOutreachLog(l))).length;
+  const emailReady = state.emailReadiness?.ready ?? state.emailConfigured;
   const wonCustomers = state.customers.filter((c) => c.stage === "won");
   const enquiries = state.customers.filter((c) => c.source === "page").length;
   const sentQuotes = state.quotes.filter((q) => q.status === "sent");
@@ -257,6 +242,13 @@ export default function Dashboard() {
         href: `/app/customers/${c.id}`,
       }))
     ),
+    ...state.outbox.slice(0, 6).map((e) => ({
+      id: `outbox-${e.id}`,
+      at: e.sentAt,
+      who: e.toName || e.to,
+      text: `${e.mode === "auto" ? "Auto-sent email" : e.mode === "notification" ? "Alert email" : "Sent email"}: ${e.subject}`,
+      href: e.customerId ? `/app/customers/${e.customerId}` : e.quoteId ? `/app/quotes/${e.quoteId}` : "/app/outbox",
+    })),
     ...state.quotes.flatMap((q) => {
       const items: { id: string; at: string; who: string; text: string; href: string }[] = [];
       const who = state.customers.find((c) => c.id === q.customerId)?.name || q.title || "Quote";
@@ -536,7 +528,7 @@ export default function Dashboard() {
         <Link href="/app/website" className="card group block p-5">
           <div className="flex items-baseline justify-between gap-2">
             <p className="text-xs text-muted group-hover:text-label">Page visits (14d)</p>
-            <span className="text-xs text-muted tabular-nums">{enquiries} {enquiries === 1 ? "lead" : "leads"}</span>
+            <span className="text-xs text-muted tabular-nums">{state.funnel?.enquiries ?? enquiries} {(state.funnel?.enquiries ?? enquiries) === 1 ? "lead" : "leads"}</span>
           </div>
           <div className="mt-2 flex items-end justify-between gap-3">
             <div className="font-display text-3xl leading-none">
@@ -546,6 +538,11 @@ export default function Dashboard() {
               <Sparkline values={visitSeries} />
             </div>
           </div>
+          {((state.funnel?.packageClicks ?? 0) > 0 || (state.funnel?.bookingClicks ?? 0) > 0) && (
+            <p className="mt-2 text-[11px] text-muted tabular-nums">
+              {state.funnel.packageClicks} pkg clicks · {state.funnel.bookingClicks} booking clicks
+            </p>
+          )}
         </Link>
       </section>
 
@@ -660,9 +657,10 @@ export default function Dashboard() {
             {draftBuyers.slice(0, 3).map((c, i) => {
               const draft = c.draftMessage!;
               const channelLabel = { email: "Email", whatsapp: "WhatsApp", dm: "DM" }[draft.channel] ?? draft.channel;
-              const wa = whatsappNumber(c.phone);
+              const wa = whatsappNumber(c.whatsapp || c.phone);
               const sendEmail = draft.channel === "email" && Boolean(c.email);
               const sendWa = draft.channel === "whatsapp" || (!sendEmail && Boolean(wa));
+              const socialHref = c.social && /^https?:\/\//i.test(c.social) ? c.social : "";
               return (
                 <motion.article key={c.id} {...enter(i)} className="card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -681,7 +679,7 @@ export default function Dashboard() {
                   <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm leading-relaxed text-label">{draft.body}</p>
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
-                    {sendEmail && state.emailConfigured ? (
+                    {sendEmail && emailReady ? (
                       <button
                         className="btn btn-accent !px-3.5 !py-1.5 !text-xs"
                         disabled={directSendingId === c.id}
@@ -728,10 +726,16 @@ export default function Dashboard() {
                       <Check className="h-3.5 w-3.5" /> {sendingId === c.id ? "Saving…" : "Mark sent"}
                     </button>
 
-                    {sendEmail && !state.emailConfigured && (
+                    {sendEmail && !emailReady && (
                       <Link href="/app/outbox" className="text-xs text-muted underline underline-offset-4 hover:text-ink">
                         Enable direct send
                       </Link>
+                    )}
+
+                    {socialHref && (
+                      <a href={socialHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink hover:underline">
+                        Social <ExternalLink className="h-3 w-3" />
+                      </a>
                     )}
 
                     <Link href={`/app/customers/${c.id}`} className="ml-auto text-xs text-muted hover:text-ink hover:underline">

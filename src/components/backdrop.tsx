@@ -88,12 +88,29 @@ export function Backdrop({ vivid = 0.45 }: { vivid?: number }) {
           folds.set({ params: values() });
           vgpu.frame(gpu, (f) => f.pass(screen, folds));
         };
-        const loop = still ? null : vgpu.frameLoop(gpu, (f) => {
-          folds.set({ params: values() });
-          f.pass(screen, folds);
-        });
+        let loop: ReturnType<typeof vgpu.frameLoop> | null = null;
+        const startLoop = () => {
+          if (still || loop || document.visibilityState !== "visible") return;
+          loop = vgpu.frameLoop(gpu, (f) => {
+            folds.set({ params: values() });
+            f.pass(screen, folds);
+          });
+        };
+        const stopLoop = () => {
+          loop?.stop();
+          loop = null;
+        };
+        const onVisibility = () => {
+          if (document.visibilityState === "visible") startLoop();
+          else stopLoop();
+        };
+        startLoop();
         paint();
         canvas.dataset.ready = "";
+
+        const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => paint()) : null;
+        ro?.observe(canvas);
+        document.addEventListener("visibilitychange", onVisibility);
 
         const follow = (e: PointerEvent) => ((eased.x = e.clientX / innerWidth), (eased.y = e.clientY / innerHeight));
         addEventListener("pointermove", follow, { passive: true });
@@ -104,7 +121,9 @@ export function Backdrop({ vivid = 0.45 }: { vivid?: number }) {
         theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
 
         stop = () => {
-          loop?.stop();
+          stopLoop();
+          ro?.disconnect();
+          document.removeEventListener("visibilitychange", onVisibility);
           theme.disconnect();
           removeEventListener("pointermove", follow);
           gpu.dispose();

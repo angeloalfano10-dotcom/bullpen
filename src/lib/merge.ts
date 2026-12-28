@@ -1,5 +1,5 @@
 // Three-way merge: keep what "mine" changed since "base", on top of "theirs".
-// Hardened for 4 parallel department background jobs updating tasks, page, customers, quotes & sprint concurrently.
+// Hardened for 4 parallel department background jobs updating tasks, page, customers, quotes, outbox & sprint concurrently.
 
 /** Running totals: two changes at once must both count. */
 const COUNTERS = new Set(["count"]);
@@ -12,6 +12,12 @@ const TASK_RANK: Record<string, number> = {
   done: 4,
 };
 
+const NEWEST_FIRST_BY_KEY: Record<string, string> = {
+  outbox: "sentAt",
+  tasks: "createdAt",
+  quotes: "createdAt",
+};
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const hasIds = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.every((x) => isObject(x) && typeof x.id === "string");
@@ -20,6 +26,14 @@ const isTaskObj = (v: unknown): v is Record<string, unknown> & { status: string;
 
 function cleanObject(entries: [string, unknown][]): Record<string, unknown> {
   return Object.fromEntries(entries.filter(([, v]) => v !== undefined));
+}
+
+function sortNewestFirst<T extends Record<string, unknown>>(items: T[], tsField: string): T[] {
+  return [...items].sort((a, b) => {
+    const ta = typeof a[tsField] === "string" ? Date.parse(a[tsField] as string) || 0 : 0;
+    const tb = typeof b[tsField] === "string" ? Date.parse(b[tsField] as string) || 0 : 0;
+    return tb - ta;
+  });
 }
 
 export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): unknown {
@@ -65,8 +79,9 @@ export function merge(base: unknown, mine: unknown, theirs: unknown, key = ""): 
     const kept = theirs
       .filter((x) => ours.has(x.id) || !before.has(x.id))
       .map((x) => (ours.has(x.id) ? (merge(before.get(x.id), ours.get(x.id), x) as { id: string }) : x));
-    // Lists are newest-first or oldest-first; put new entries at whichever end they were added.
-    return added.length && mine[0] === added[0] ? [...added, ...kept] : [...kept, ...added];
+    const combined = added.length && mine[0] === added[0] ? [...added, ...kept] : [...kept, ...added];
+    const tsField = NEWEST_FIRST_BY_KEY[key];
+    return tsField ? sortNewestFirst(combined as Record<string, unknown>[], tsField) : combined;
   }
 
   if (isObject(mine) && isObject(theirs)) {

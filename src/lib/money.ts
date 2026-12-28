@@ -1,4 +1,4 @@
-// Amounts, dates and quote totals, shared by the server and the browser.
+// Amounts, dates, URL/phone normalization, CSV escaping, and quote totals, shared by server and browser.
 import type { Quote, State } from "./state";
 
 export const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "PLN", "INR", "PHP", "BRL", "MXN", "ZAR", "AED", "SGD"] as const;
@@ -20,6 +20,35 @@ export const niceDay = (value: string) => {
   const date = new Date(value.length === 10 ? `${value}T12:00` : value);
   return date.toLocaleDateString("en", { day: "numeric", month: "short", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 };
+
+/** Lowercase hostname without leading "www.", or empty string if unparseable. */
+export function normalizeHost(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    return u.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** Extracts digits-only WhatsApp number if at least 7 digits exist, otherwise empty string. */
+export function whatsappNumber(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  const waMatch = s.match(/wa\.me\/(\d{7,16})/i) || s.match(/[?&]phone=(\d{7,16})/i);
+  if (waMatch) return waMatch[1];
+  const digits = s.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 16 ? digits : "";
+}
+
+/** Formula-injection-safe CSV cell serializer (neutralizes leading =, +, -, @, tab, CR). */
+export function csvSafe(value: unknown): string {
+  let s = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
 
 export function totals(state: Pick<State, "customers" | "quotes" | "visits" | "currency">) {
   const month = day().slice(0, 7);

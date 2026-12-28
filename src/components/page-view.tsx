@@ -153,6 +153,40 @@ function safeHttpUrl(raw?: string): string {
   }
 }
 
+function safeImageSrc(raw?: string): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  if (/^\/api\/media\/[a-z0-9_-]{6,80}$/i.test(s)) return s;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(s)) return s;
+  return safeHttpUrl(s);
+}
+
+function contrastInkForHex(hex: string): string {
+  const clean = hex.replace("#", "");
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return luminance > 0.36 ? "#0c0c0b" : "#ffffff";
+}
+
+const VALID_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function captureSource(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utm = params.get("utm_source") || params.get("ref") || params.get("source");
+    if (utm) return utm.trim().slice(0, 120);
+    if (document.referrer) {
+      const refHost = new URL(document.referrer).hostname.replace(/^www\./, "");
+      if (refHost && refHost !== window.location.hostname.replace(/^www\./, "")) return refHost.slice(0, 120);
+    }
+  } catch {}
+  return "";
+}
+
 function whatsappHref(raw?: string): string {
   const s = (raw ?? "").trim();
   if (!s) return "";
@@ -176,11 +210,14 @@ export function PageView({
 }) {
   const basePalette = THEMES[page.theme ?? "editorial-dark"] ?? THEMES["editorial-dark"];
   const customAccent = page.accent && /^#[0-9a-fA-F]{6}$/.test(page.accent.trim()) ? page.accent.trim() : null;
-  const p: Palette = customAccent ? { ...basePalette, accent: customAccent } : basePalette;
+  const p: Palette = customAccent
+    ? { ...basePalette, accent: customAccent, accentInk: contrastInkForHex(customAccent) }
+    : basePalette;
 
   const [form, setForm] = React.useState({ name: "", email: "", phone: "", message: "", company: "" });
   const [selectedPkg, setSelectedPkg] = React.useState("");
   const [status, setStatus] = React.useState<"idle" | "busy" | "done">("idle");
+  const [confirmedEmail, setConfirmedEmail] = React.useState(false);
   const [previewNote, setPreviewNote] = React.useState(false);
   const [error, setError] = React.useState("");
 
@@ -195,19 +232,30 @@ export function PageView({
   const stats = (page.proofStats ?? []).filter((s) => s.value?.trim() && s.label?.trim());
   const steps = (page.steps ?? []).filter((s) => s.title?.trim());
   const packages = (page.packages ?? []).filter((pk) => pk.name?.trim());
+  const testimonials = (page.testimonials ?? []).filter((t) => t.quote?.trim() && t.author?.trim());
   const faqs = (page.faqs ?? []).filter((f) => f.q?.trim() && f.a?.trim());
   const guarantee = (page.guarantee ?? "").trim();
   const badge = (page.badge ?? "").trim();
   const location = (page.location ?? "").trim();
-  const email = (page.email ?? "").trim() || (page.contact ?? "").trim();
+  const emailRaw = (page.email ?? "").trim() || (page.contact ?? "").trim();
+  const email = VALID_EMAIL.test(emailRaw) ? emailRaw : "";
+  const contactText = !email && emailRaw ? emailRaw : "";
   const phone = (page.phone ?? "").trim();
   const waHref = whatsappHref(page.whatsapp);
   const bookingHref = safeHttpUrl(page.bookingLink);
+  const logoSrc = safeImageSrc(page.logoUrl);
+  const heroImageSrc = safeImageSrc(page.heroImageUrl);
   const brand = business.trim() || "Your Business";
   const ctaLabel = page.button?.trim() || "Get in touch";
+  const sourceRef = React.useRef("");
 
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
+
+  const trackEvent = (event: "package_click" | "booking_click") => {
+    if (!slug) return;
+    void post({ type: "event", slug, event, source: sourceRef.current || undefined });
+  };
 
   const scrollTo = (ref: React.RefObject<HTMLElement | null>, focusName = false) => {
     ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -215,16 +263,20 @@ export function PageView({
   };
 
   const pickPackage = (pkgName: string) => {
+    trackEvent("package_click");
     setSelectedPkg(pkgName);
     setStatus("idle");
     scrollTo(contactRef, true);
   };
 
-  // One visit per browser session on live hosted pages.
+  // One visit per browser session on live hosted pages (captures UTM / referrer source).
   React.useEffect(() => {
-    if (!slug || sessionStorage.getItem(`seen-${slug}`)) return;
+    if (!slug) return;
+    const src = captureSource();
+    sourceRef.current = src;
+    if (sessionStorage.getItem(`seen-${slug}`)) return;
     sessionStorage.setItem(`seen-${slug}`, "1");
-    void post({ type: "visit", slug });
+    void post({ type: "visit", slug, source: src || undefined });
   }, [slug]);
 
   const send = async (event: React.FormEvent) => {
@@ -233,14 +285,26 @@ export function PageView({
       setPreviewNote(true);
       return;
     }
+    const cleanName = form.name.trim();
+    if (!cleanName) {
+      setError("Add your name.");
+      return;
+    }
     setStatus("busy");
     setError("");
-    const composedMessage = selectedPkg
-      ? `[Selected package: ${selectedPkg}]${form.message.trim() ? `\n\n${form.message.trim()}` : ""}`
-      : form.message;
-    const res = await post({ type: "enquiry", slug, ...form, message: composedMessage });
-    if (res?.ok) return setStatus("done");
-    setError((await res?.json().catch(() => null))?.error || "That didn't work. Try again.");
+    const res = await post({
+      type: "enquiry",
+      slug,
+      ...form,
+      name: cleanName,
+      packageName: selectedPkg || undefined,
+    });
+    const json = (await res?.json().catch(() => null)) as { ok?: boolean; confirmedEmail?: boolean; error?: string } | null;
+    if (res?.ok && json?.ok !== false) {
+      setConfirmedEmail(Boolean(json?.confirmedEmail));
+      return setStatus("done");
+    }
+    setError(json?.error || "That didn't work. Try again.");
     setStatus("idle");
   };
 
@@ -288,6 +352,15 @@ export function PageView({
       >
         <div className={`mx-auto flex max-w-6xl items-center justify-between gap-4 py-4 ${padX}`}>
           <div className="flex min-w-0 items-center gap-3">
+            {logoSrc && (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={logoSrc}
+                alt={`${brand} logo`}
+                className="h-8 w-8 shrink-0 rounded-md border object-contain"
+                style={{ borderColor: p.line, backgroundColor: p.surface }}
+              />
+            )}
             <span className="truncate text-lg @2xl:text-xl" style={displayStyle}>
               {brand}
             </span>
@@ -341,55 +414,74 @@ export function PageView({
 
       {/* 2. Editorial Hero + Proof Bar */}
       <section className={`mx-auto max-w-6xl ${padX} ${compact ? "pb-12 pt-12 @2xl:pb-16 @2xl:pt-16" : "pb-16 pt-14 @2xl:pb-24 @2xl:pt-24"}`}>
-        {(badge || location) && (
-          <div
-            className="mb-6 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium tracking-wide"
-            style={{ borderColor: p.strong, backgroundColor: p.surface, color: p.body }}
-          >
-            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.accent }} />
-            <span>{badge || location}</span>
-          </div>
-        )}
+        <div className={heroImageSrc ? "grid items-center gap-10 @3xl:grid-cols-[1.2fr_0.85fr]" : undefined}>
+          <div>
+            {(badge || location) && (
+              <div
+                className="mb-6 inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium tracking-wide"
+                style={{ borderColor: p.strong, backgroundColor: p.surface, color: p.body }}
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: p.accent }} />
+                <span>{badge || location}</span>
+              </div>
+            )}
 
-        <h1
-          className="max-w-4xl text-4xl leading-[0.98] @2xl:text-6xl @4xl:text-[4.6rem]"
-          style={displayStyle}
-        >
-          {page.headline || brand}
-        </h1>
-
-        {page.subheadline && (
-          <p className="mt-6 max-w-2xl text-lg leading-relaxed @2xl:text-xl" style={{ color: p.body }}>
-            {page.subheadline}
-          </p>
-        )}
-
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => scrollTo(contactRef, true)}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-6 py-3.5 text-base font-medium transition-opacity hover:opacity-90"
-            style={{ backgroundColor: p.accent, color: p.accentInk }}
-          >
-            {ctaLabel} <ArrowRight className="h-4 w-4" />
-          </button>
-
-          {bookingHref && (
-            <a
-              href={bookingHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg border px-5 py-3.5 text-base font-medium transition-opacity hover:opacity-80"
-              style={{ borderColor: p.strong, backgroundColor: p.surface, color: p.ink }}
+            <h1
+              className={`max-w-4xl text-4xl leading-[0.98] ${heroImageSrc ? "@2xl:text-5xl @4xl:text-[3.8rem]" : "@2xl:text-6xl @4xl:text-[4.6rem]"}`}
+              style={displayStyle}
             >
-              <Calendar className="h-4 w-4" /> Book a call
-            </a>
-          )}
+              {page.headline || brand}
+            </h1>
 
-          {page.price && packages.length === 0 && (
-            <span className="ml-1 text-base font-medium" style={{ color: p.muted }}>
-              {page.price}
-            </span>
+            {page.subheadline && (
+              <p className="mt-6 max-w-2xl text-lg leading-relaxed @2xl:text-xl" style={{ color: p.body }}>
+                {page.subheadline}
+              </p>
+            )}
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => scrollTo(contactRef, true)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-6 py-3.5 text-base font-medium transition-opacity hover:opacity-90"
+                style={{ backgroundColor: p.accent, color: p.accentInk }}
+              >
+                {ctaLabel} <ArrowRight className="h-4 w-4" />
+              </button>
+
+              {bookingHref && (
+                <a
+                  href={bookingHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent("booking_click")}
+                  className="inline-flex items-center gap-2 rounded-lg border px-5 py-3.5 text-base font-medium transition-opacity hover:opacity-80"
+                  style={{ borderColor: p.strong, backgroundColor: p.surface, color: p.ink }}
+                >
+                  <Calendar className="h-4 w-4" /> Book a call
+                </a>
+              )}
+
+              {page.price && packages.length === 0 && (
+                <span className="ml-1 text-base font-medium" style={{ color: p.muted }}>
+                  {page.price}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {heroImageSrc && (
+            <div
+              className="overflow-hidden rounded-2xl border"
+              style={{ borderColor: p.line, backgroundColor: p.surface, boxShadow: p.shadow }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={heroImageSrc}
+                alt={brand}
+                className="aspect-[4/3] w-full object-cover"
+              />
+            </div>
           )}
         </div>
 
@@ -417,7 +509,7 @@ export function PageView({
         <section
           id="deliverables"
           ref={deliverablesRef}
-          className="border-t"
+          className="scroll-mt-24 border-t"
           style={{ borderColor: p.line }}
         >
           <div className={`mx-auto max-w-6xl ${padX} ${sectionPad}`}>
@@ -458,7 +550,7 @@ export function PageView({
         <section
           id="process"
           ref={processRef}
-          className="border-t"
+          className="scroll-mt-24 border-t"
           style={{ borderColor: p.line, backgroundColor: p.surfaceAlt }}
         >
           <div className={`mx-auto max-w-6xl ${padX} ${sectionPad}`}>
@@ -496,7 +588,7 @@ export function PageView({
 
       {/* 5. Transparent Packages / Pricing */}
       {packages.length > 0 ? (
-        <section id="packages" ref={packagesRef} className="border-t" style={{ borderColor: p.line }}>
+        <section id="packages" ref={packagesRef} className="scroll-mt-24 border-t" style={{ borderColor: p.line }}>
           <div className={`mx-auto max-w-6xl ${padX} ${sectionPad}`}>
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -645,9 +737,40 @@ export function PageView({
         </section>
       )}
 
+      {/* 6b. Client Testimonials */}
+      {testimonials.length > 0 && (
+        <section className="border-t" style={{ borderColor: p.line }}>
+          <div className={`mx-auto max-w-6xl ${padX} ${sectionPad}`}>
+            <p className="text-xs font-medium uppercase tracking-[0.14em]" style={{ color: p.accent }}>
+              Client proof
+            </p>
+            <h2 className="mt-2 text-3xl leading-tight @2xl:text-5xl" style={displayStyle}>
+              What clients say.
+            </h2>
+            <div className={`mt-10 grid gap-5 ${testimonials.length === 1 ? "max-w-2xl" : testimonials.length === 2 ? "@2xl:grid-cols-2" : "@2xl:grid-cols-2 @4xl:grid-cols-3"}`}>
+              {testimonials.map((item, i) => (
+                <figure
+                  key={i}
+                  className="flex flex-col justify-between rounded-2xl border p-6"
+                  style={{ borderColor: p.line, backgroundColor: p.surface }}
+                >
+                  <blockquote className="text-base leading-relaxed" style={{ color: p.ink }}>
+                    &ldquo;{item.quote}&rdquo;
+                  </blockquote>
+                  <figcaption className="mt-5 border-t pt-4 text-sm" style={{ borderColor: p.line }}>
+                    <span className="font-medium" style={{ color: p.ink }}>{item.author}</span>
+                    {item.role && <span className="block text-xs" style={{ color: p.muted }}>{item.role}</span>}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 7. Interactive FAQ Accordion */}
       {faqs.length > 0 && (
-        <section id="faq" ref={faqRef} className="border-t" style={{ borderColor: p.line }}>
+        <section id="faq" ref={faqRef} className="scroll-mt-24 border-t" style={{ borderColor: p.line }}>
           <div className={`mx-auto grid max-w-6xl gap-8 @3xl:grid-cols-[0.9fr_1.5fr] ${padX} ${sectionPad}`}>
             <div>
               <p className="text-xs font-medium uppercase tracking-[0.14em]" style={{ color: p.accent }}>
@@ -686,7 +809,7 @@ export function PageView({
       <section
         id="contact"
         ref={contactRef}
-        className="border-t"
+        className="scroll-mt-24 border-t"
         style={{ borderColor: p.line, backgroundColor: p.surfaceAlt }}
       >
         <div className={`mx-auto grid max-w-6xl gap-10 @2xl:grid-cols-[0.95fr_1.15fr] ${padX} ${sectionPad}`}>
@@ -717,6 +840,12 @@ export function PageView({
                     </a>
                   </p>
                 )}
+                {contactText && (
+                  <p className="flex items-center gap-3" style={{ color: p.body }}>
+                    <Mail className="h-4 w-4 shrink-0" style={{ color: p.accent }} />
+                    <span>{contactText}</span>
+                  </p>
+                )}
                 {phone && (
                   <p className="flex items-center gap-3">
                     <Phone className="h-4 w-4 shrink-0" style={{ color: p.accent }} />
@@ -736,7 +865,14 @@ export function PageView({
                 {bookingHref && (
                   <p className="flex items-center gap-3">
                     <Calendar className="h-4 w-4 shrink-0" style={{ color: p.accent }} />
-                    <a href={bookingHref} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:opacity-80" style={{ color: p.ink }}>
+                    <a
+                      href={bookingHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackEvent("booking_click")}
+                      className="underline underline-offset-4 hover:opacity-80"
+                      style={{ color: p.ink }}
+                    >
                       Book a call directly
                     </a>
                   </p>
@@ -755,11 +891,27 @@ export function PageView({
                   Thanks, {form.name.split(" ")[0]}. Your message is with {brand}.
                 </p>
                 <p className="mt-3 text-sm" style={{ color: p.body }}>
-                  We&rsquo;ve received your enquiry and will follow up shortly.
+                  {confirmedEmail && form.email
+                    ? `We've sent a confirmation to ${form.email}.`
+                    : "Your message is in — we'll get back to you shortly."}
                 </p>
+                {bookingHref && (
+                  <div className="mt-5">
+                    <a
+                      href={bookingHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackEvent("booking_click")}
+                      className="inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-medium transition-opacity hover:opacity-90"
+                      style={{ backgroundColor: p.accent, color: p.accentInk }}
+                    >
+                      <Calendar className="h-4 w-4" /> Book your call now <ArrowRight className="h-4 w-4" />
+                    </a>
+                  </div>
+                )}
                 <button
                   type="button"
-                  className="mt-5 cursor-pointer text-sm underline underline-offset-4 hover:opacity-80"
+                  className="mt-5 block cursor-pointer text-sm underline underline-offset-4 hover:opacity-80"
                   style={{ color: p.muted }}
                   onClick={() => {
                     setForm({ name: "", email: "", phone: "", message: "", company: "" });

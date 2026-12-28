@@ -1,6 +1,6 @@
 "use client";
 
-// Full agency-grade website studio: 5 themes, structured section tabs, Sam AI upgrades, and Desktop/Mobile live preview.
+// Full agency-grade website studio: 5 themes, accent/brand media, testimonials, custom slug/domain, funnel analytics, and live Desktop/Mobile preview.
 import * as React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -18,13 +18,15 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { BrowserFrame } from "@/components/kit/browser-frame";
 import { SlidingNumber } from "@/components/kit/sliding-number";
 import { request, useApp } from "@/components/app";
 import { PageView } from "@/components/page-view";
+import { tablistKeyDown } from "@/lib/a11y";
 import { totals } from "@/lib/money";
-import type { Page, PageFaq, PagePackage, PageStat, PageStep, PageTheme } from "@/lib/state";
+import type { Page, PageFaq, PagePackage, PageStat, PageStep, PageTestimonial, PageTheme } from "@/lib/state";
 
 const THEME_OPTIONS: { id: PageTheme; label: string }[] = [
   { id: "editorial-dark", label: "Editorial Dark" },
@@ -36,11 +38,14 @@ const THEME_OPTIONS: { id: PageTheme; label: string }[] = [
 
 type EditorTab = "hero" | "packages" | "faq" | "contact";
 const TABS: { id: EditorTab; label: string }[] = [
-  { id: "hero", label: "Hero & Trust" },
+  { id: "hero", label: "Hero & Brand" },
   { id: "packages", label: "Steps & Packages" },
-  { id: "faq", label: "Guarantee & FAQ" },
-  { id: "contact", label: "Contact & Links" },
+  { id: "faq", label: "Proof, Guarantee & FAQ" },
+  { id: "contact", label: "Contact & Domain" },
 ];
+
+const MAX_UPLOAD_BYTES = 500 * 1024;
+const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const isDirty = (draft: Page, base: Page) =>
   JSON.stringify({ ...draft, published: base.published, slug: base.slug }) !== JSON.stringify(base);
@@ -53,6 +58,10 @@ export default function Website() {
   const [tab, setTab] = React.useState<EditorTab>("hero");
   const [viewport, setViewport] = React.useState<"desktop" | "mobile">("desktop");
   const [ask, setAsk] = React.useState("");
+  const [slugDraft, setSlugDraft] = React.useState(saved?.slug ?? "");
+  const [slugBusy, setSlugBusy] = React.useState(false);
+  const [slugSaved, setSlugSaved] = React.useState(false);
+  const [uploading, setUploading] = React.useState<"" | "logoUrl" | "heroImageUrl">("");
   const [busy, setBusy] = React.useState<"" | "sam" | "upgrade" | "save" | "publish">("");
   const [rewritten, setRewritten] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -70,12 +79,37 @@ export default function Website() {
       savedRef.current = null;
       return;
     }
+    setSlugDraft(saved.slug);
     setPage((current) => {
       if (!current || !savedRef.current || !isDirty(current, savedRef.current)) return saved;
       return { ...current, published: saved.published, slug: saved.slug };
     });
     savedRef.current = saved;
   }, [saved]);
+
+  const changed = Boolean(saved && page && isDirty(page, saved));
+  const saveRef = React.useRef<() => Promise<boolean>>(async () => false);
+
+  // Warn on tab close/navigation when there are unsaved website edits (#78) + Cmd/Ctrl+S shortcut (#80).
+  React.useEffect(() => {
+    if (!changed) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [changed]);
 
   if (!saved || !page) {
     return (
@@ -96,12 +130,44 @@ export default function Website() {
 
   const { visits } = totals(state);
   const enquiries = state.customers.filter((c) => c.source === "page").length;
-  const changed = isDirty(page, saved);
   const set = (patch: Partial<Page>) => setPage((p) => (p ? { ...p, ...patch } : p));
   const stats = page.proofStats ?? [];
   const steps = page.steps ?? [];
   const packages = page.packages ?? [];
   const faqs = page.faqs ?? [];
+  const testimonials = page.testimonials ?? [];
+  const funnel = state.funnel;
+  const sources = Object.entries(funnel?.sources ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const normalizedSlug = slugDraft.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+  const slugTooShort = slugDraft.trim().length > 0 && normalizedSlug.length < 2;
+
+  const handleImageUpload = (field: "logoUrl" | "heroImageUrl") => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!ALLOWED_MIME.has(file.type)) {
+      setError("Please choose a PNG, JPG, or WebP image.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError("Image must be 500 KB or smaller.");
+      return;
+    }
+    setError("");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result !== "string") return;
+      setUploading(field);
+      try {
+        const res = await request<{ url: string }>("/api/action", { type: "uploadMedia", dataUrl: reader.result });
+        if (res.url) set({ [field]: res.url });
+      } catch (err) {
+        setError((err as Error).message);
+      }
+      setUploading("");
+    };
+    reader.readAsDataURL(file);
+  };
 
   const save = async () => {
     setBusy("save");
@@ -110,6 +176,19 @@ export default function Website() {
     if (ok) setRewritten(false);
     setBusy("");
     return ok;
+  };
+  saveRef.current = save;
+
+  const saveSlug = async () => {
+    if (normalizedSlug.length < 2 || normalizedSlug === saved.slug) return;
+    setSlugBusy(true);
+    setError("");
+    const ok = await act({ type: "updateSlug", slug: normalizedSlug });
+    if (ok) {
+      setSlugSaved(true);
+      setTimeout(() => setSlugSaved(false), 2000);
+    }
+    setSlugBusy(false);
   };
 
   const rewrite = async (event: React.FormEvent) => {
@@ -180,8 +259,12 @@ export default function Website() {
   const updateFaq = (idx: number, patch: Partial<PageFaq>) => {
     set({ faqs: faqs.map((f, i) => (i === idx ? { ...f, ...patch } : f)) });
   };
+  const updateTestimonial = (idx: number, patch: Partial<PageTestimonial>) => {
+    set({ testimonials: testimonials.map((t, i) => (i === idx ? { ...t, ...patch } : t)) });
+  };
 
   const currentTheme: PageTheme = page.theme ?? "editorial-dark";
+  const funnelMax = Math.max(1, funnel?.visits ?? visits, funnel?.packageClicks ?? 0, funnel?.bookingClicks ?? 0, funnel?.enquiries ?? enquiries);
 
   return (
     <div className="space-y-6">
@@ -218,7 +301,7 @@ export default function Website() {
         </div>
       </div>
 
-      {/* Ask Sam + Full Upgrade + Theme Switcher */}
+      {/* Ask Sam + Full Upgrade + Theme & Accent Switcher */}
       <div className="space-y-3">
         <form onSubmit={rewrite} className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -239,19 +322,36 @@ export default function Website() {
           </div>
         </form>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Website theme">
-          <span className="mr-1 text-xs text-muted">Theme:</span>
-          {THEME_OPTIONS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-pressed={currentTheme === t.id}
-              onClick={() => set({ theme: t.id })}
-              className={`btn !px-3 !py-1 !text-xs ${currentTheme === t.id ? "" : "btn-quiet"}`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Website theme">
+            <span className="mr-1 text-xs text-muted">Theme:</span>
+            {THEME_OPTIONS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={currentTheme === t.id}
+                onClick={() => set({ theme: t.id })}
+                className={`btn !px-3 !py-1 !text-xs ${currentTheme === t.id ? "" : "btn-quiet"}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <label className="ml-auto inline-flex items-center gap-2 text-xs text-muted">
+            Accent:
+            <input
+              type="color"
+              aria-label="Accent color"
+              value={/^#[0-9a-f]{6}$/i.test(page.accent ?? "") ? page.accent : "#93a7ff"}
+              onChange={(e) => set({ accent: e.target.value })}
+              className="h-7 w-7 cursor-pointer rounded border border-line bg-transparent p-0.5"
+            />
+            {page.accent && (
+              <button type="button" className="cursor-pointer underline underline-offset-4 hover:text-ink" onClick={() => set({ accent: "" })}>
+                Reset
+              </button>
+            )}
+          </label>
         </div>
       </div>
 
@@ -278,10 +378,14 @@ export default function Website() {
           {TABS.map((item) => (
             <button
               key={item.id}
+              id={`site-tab-${item.id}`}
               type="button"
               role="tab"
+              tabIndex={tab === item.id ? 0 : -1}
               aria-selected={tab === item.id}
+              aria-controls={`site-panel-${item.id}`}
               onClick={() => setTab(item.id)}
+              onKeyDown={(e) => tablistKeyDown(e, TABS.map((t) => t.id), tab, setTab)}
               className={`btn !px-3.5 !py-1.5 !text-xs ${tab === item.id ? "" : "btn-quiet"}`}
             >
               {item.label}
@@ -289,7 +393,7 @@ export default function Website() {
           ))}
         </div>
 
-        <div className="mt-5 space-y-4">
+        <div id={`site-panel-${tab}`} role="tabpanel" aria-labelledby={`site-tab-${tab}`} className="mt-5 space-y-4">
           {tab === "hero" && (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -313,6 +417,52 @@ export default function Website() {
                 <label className="label">Primary button text
                   <input className="field mt-1.5" value={page.button} placeholder="Book a free audit" onChange={(e) => set({ button: e.target.value })} />
                 </label>
+              </div>
+
+              <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+                <div>
+                  <label className="label">Logo URL or upload <span className="font-normal text-muted">(≤500 KB)</span>
+                    <input
+                      className="field mt-1.5"
+                      value={page.logoUrl?.startsWith("data:") ? "" : page.logoUrl ?? ""}
+                      placeholder={page.logoUrl?.startsWith("data:") ? "Uploaded image active" : "https://..."}
+                      onChange={(e) => set({ logoUrl: e.target.value })}
+                    />
+                  </label>
+                  <div className="mt-2 flex items-center gap-2">
+                    <label className="btn btn-quiet !px-3 !py-1 !text-xs">
+                      <Upload className="h-3.5 w-3.5" /> {uploading === "logoUrl" ? "Uploading…" : "Upload logo"}
+                      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(uploading)} className="hidden" onChange={handleImageUpload("logoUrl")} />
+                    </label>
+                    {page.logoUrl && (
+                      <button type="button" className="cursor-pointer text-xs text-muted underline underline-offset-4 hover:text-ink" onClick={() => set({ logoUrl: "" })}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="label">Hero photo URL or upload <span className="font-normal text-muted">(≤500 KB)</span>
+                    <input
+                      className="field mt-1.5"
+                      value={page.heroImageUrl?.startsWith("data:") ? "" : page.heroImageUrl ?? ""}
+                      placeholder={page.heroImageUrl?.startsWith("data:") ? "Uploaded photo active" : "https://..."}
+                      onChange={(e) => set({ heroImageUrl: e.target.value })}
+                    />
+                  </label>
+                  <div className="mt-2 flex items-center gap-2">
+                    <label className="btn btn-quiet !px-3 !py-1 !text-xs">
+                      <Upload className="h-3.5 w-3.5" /> {uploading === "heroImageUrl" ? "Uploading…" : "Upload photo"}
+                      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={Boolean(uploading)} className="hidden" onChange={handleImageUpload("heroImageUrl")} />
+                    </label>
+                    {page.heroImageUrl && (
+                      <button type="button" className="cursor-pointer text-xs text-muted underline underline-offset-4 hover:text-ink" onClick={() => set({ heroImageUrl: "" })}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="border-t border-line pt-4">
@@ -416,15 +566,45 @@ export default function Website() {
 
           {tab === "faq" && (
             <>
-              <label className="label">Guarantee / risk reversal
-                <textarea
-                  className="field mt-1.5"
-                  rows={3}
-                  value={page.guarantee ?? ""}
-                  placeholder="e.g. Zero monthly retainer — you only pay when we recover closed revenue."
-                  onChange={(e) => set({ guarantee: e.target.value })}
-                />
-              </label>
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="label">Client testimonials (up to 6)</span>
+                  {testimonials.length < 6 && (
+                    <button type="button" className="btn btn-quiet !px-2.5 !py-1 !text-xs" onClick={() => set({ testimonials: [...testimonials, { quote: "", author: "", role: "" }] })}>
+                      <Plus className="h-3.5 w-3.5" /> Add testimonial
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 space-y-2.5">
+                  {testimonials.map((t, idx) => (
+                    <div key={idx} className="space-y-2 rounded border border-line p-3">
+                      <div className="flex items-start gap-2">
+                        <textarea className="field" rows={2} placeholder="What the client said" value={t.quote} onChange={(e) => updateTestimonial(idx, { quote: e.target.value })} />
+                        <button type="button" aria-label="Remove testimonial" className="cursor-pointer p-1.5 text-muted hover:text-ink" onClick={() => set({ testimonials: testimonials.filter((_, i) => i !== idx) })}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input className="field" placeholder="Client name" value={t.author} onChange={(e) => updateTestimonial(idx, { author: e.target.value })} />
+                        <input className="field" placeholder="Role / company (optional)" value={t.role ?? ""} onChange={(e) => updateTestimonial(idx, { role: e.target.value })} />
+                      </div>
+                    </div>
+                  ))}
+                  {testimonials.length === 0 && <p className="text-sm text-muted">Add real client quotes as soon as you win your first customers.</p>}
+                </div>
+              </div>
+
+              <div className="border-t border-line pt-4">
+                <label className="label">Guarantee / risk reversal
+                  <textarea
+                    className="field mt-1.5"
+                    rows={3}
+                    value={page.guarantee ?? ""}
+                    placeholder="e.g. Zero monthly retainer — you only pay when we recover closed revenue."
+                    onChange={(e) => set({ guarantee: e.target.value })}
+                  />
+                </label>
+              </div>
 
               <div className="border-t border-line pt-4">
                 <div className="flex items-center justify-between">
@@ -454,22 +634,71 @@ export default function Website() {
           )}
 
           {tab === "contact" && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="label">Public email
-                <input className="field mt-1.5" value={page.email ?? page.contact} placeholder="hello@yourbusiness.com" onChange={(e) => set({ email: e.target.value, contact: e.target.value })} />
-              </label>
-              <label className="label">Phone number
-                <input className="field mt-1.5" value={page.phone ?? ""} placeholder="+1 (512) 555-0192" onChange={(e) => set({ phone: e.target.value })} />
-              </label>
-              <label className="label">WhatsApp number or link
-                <input className="field mt-1.5" value={page.whatsapp ?? ""} placeholder="+15125550192 or https://wa.me/..." onChange={(e) => set({ whatsapp: e.target.value })} />
-              </label>
-              <label className="label">Booking link (Cal.com / Calendly)
-                <input className="field mt-1.5" value={page.bookingLink ?? ""} placeholder="https://cal.com/yourname" onChange={(e) => set({ bookingLink: e.target.value })} />
-              </label>
-              <label className="label sm:col-span-2">Location / service area
-                <input className="field mt-1.5" value={page.location ?? ""} placeholder="Austin, TX · Serving Central Texas" onChange={(e) => set({ location: e.target.value })} />
-              </label>
+            <div className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="label">Public email
+                  <input className="field mt-1.5" value={page.email ?? page.contact} placeholder="hello@yourbusiness.com" onChange={(e) => set({ email: e.target.value, contact: e.target.value })} />
+                </label>
+                <label className="label">Phone number
+                  <input className="field mt-1.5" value={page.phone ?? ""} placeholder="+1 (512) 555-0192" onChange={(e) => set({ phone: e.target.value })} />
+                </label>
+                <label className="label">WhatsApp number or link
+                  <input className="field mt-1.5" value={page.whatsapp ?? ""} placeholder="+15125550192 or https://wa.me/..." onChange={(e) => set({ whatsapp: e.target.value })} />
+                </label>
+                <label className="label">Booking link (Cal.com / Calendly)
+                  <input className="field mt-1.5" value={page.bookingLink ?? ""} placeholder="https://cal.com/yourname" onChange={(e) => set({ bookingLink: e.target.value })} />
+                </label>
+                <label className="label sm:col-span-2">Location / service area
+                  <input className="field mt-1.5" value={page.location ?? ""} placeholder="Austin, TX · Serving Central Texas" onChange={(e) => set({ location: e.target.value })} />
+                </label>
+              </div>
+
+              <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+                <div>
+                  <label className="label">Custom URL slug
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <span className="shrink-0 text-xs text-muted">/s/</span>
+                      <input
+                        className="field"
+                        maxLength={60}
+                        value={slugDraft}
+                        onChange={(e) => setSlugDraft(e.target.value)}
+                        placeholder="your-business"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-quiet shrink-0"
+                        disabled={slugBusy || slugTooShort || normalizedSlug.length < 2 || normalizedSlug === saved.slug}
+                        onClick={saveSlug}
+                      >
+                        {slugBusy ? "Updating…" : slugSaved ? "Updated" : "Update"}
+                      </button>
+                    </div>
+                  </label>
+                  {slugTooShort ? (
+                    <p className="mt-1.5 text-xs text-accent">Slug must be at least 2 letters or numbers.</p>
+                  ) : normalizedSlug ? (
+                    <p className="mt-1.5 text-xs text-muted">
+                      Preview: <span className="text-label">/s/{normalizedSlug}</span>
+                    </p>
+                  ) : null}
+                </div>
+
+                <div>
+                  <label className="label">
+                    Custom domain{" "}
+                    <span className="ml-1 rounded border border-accent/40 px-1.5 py-0.5 text-[10px] font-medium text-accent">Pro</span>
+                    <input
+                      className="field mt-1.5"
+                      maxLength={120}
+                      value={page.customDomain ?? ""}
+                      onChange={(e) => set({ customDomain: e.target.value })}
+                      placeholder="www.yourbusiness.com"
+                    />
+                  </label>
+                  <p className="mt-1.5 text-xs text-muted">Point a CNAME record to Bullpen and save your domain here.</p>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -500,7 +729,7 @@ export default function Website() {
         </div>
 
         <div className={`mx-auto transition-all duration-300 ${viewport === "mobile" ? "max-w-[400px]" : "w-full"}`}>
-          <BrowserFrame address={`/s/${saved.slug}`}>
+          <BrowserFrame address={page.customDomain ? page.customDomain : `/s/${saved.slug}`}>
             <div className="max-h-[42rem] overflow-y-auto">
               <PageView page={page} business={state.business?.name ?? ""} compact={viewport === "mobile"} />
             </div>
@@ -508,13 +737,71 @@ export default function Website() {
         </div>
       </section>
 
-      <section className="grid gap-8 border-t border-line pt-8 sm:grid-cols-2">
-        <div>
-          <h2 className="text-2xl">{visits === 1 ? "1 visit" : `${visits} visits`} this week</h2>
-          <p className="mt-2 text-muted">{enquiries ? <><Link className="text-ink underline underline-offset-4" href="/app/customers">{enquiries} {enquiries === 1 ? "person" : "people"}</Link> got in touch through this page so far.</> : saved.published ? "Share the address. Everyone who fills in the form lands in Customers." : "Visits are counted once the page is live."}</p>
-          <Link className="btn btn-quiet mt-4" href="/app/flyer"><ImageIcon className="h-4 w-4" /> Make a picture to share</Link>
+      {/* Conversion Funnel & Traffic Sources */}
+      <section className="grid gap-6 border-t border-line pt-8 lg:grid-cols-2" aria-label="Conversion funnel">
+        <div className="card p-6">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-2xl">Conversion funnel</h2>
+            <span className="text-xs text-muted tabular-nums">{visits} visits this week</span>
+          </div>
+          <div className="mt-4 space-y-3">
+            {[
+              { label: "Visits", count: funnel?.visits ?? visits },
+              { label: "Package clicks", count: funnel?.packageClicks ?? 0 },
+              { label: "Booking clicks", count: funnel?.bookingClicks ?? 0 },
+              { label: "Enquiries", count: funnel?.enquiries ?? enquiries },
+            ].map((row) => (
+              <div key={row.label}>
+                <div className="flex items-baseline justify-between text-sm">
+                  <span className="text-label">{row.label}</span>
+                  <span className="font-medium tabular-nums">{row.count}</span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
+                  <div className="h-full bg-accent transition-all duration-500" style={{ width: `${Math.round((row.count / funnelMax) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {sources.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-xs text-muted">Top sources / UTMs</p>
+              <ul className="mt-2 space-y-1.5 text-sm">
+                {sources.map(([src, count]) => (
+                  <li key={src} className="flex items-center justify-between">
+                    <span className="truncate text-label">{src}</span>
+                    <span className="tabular-nums text-muted">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Link className="btn btn-quiet" href="/app/flyer"><ImageIcon className="h-4 w-4" /> Make a share graphic</Link>
+            {enquiries > 0 && <Link className="btn btn-quiet" href="/app/customers">View {enquiries} {enquiries === 1 ? "enquiry" : "enquiries"}</Link>}
+          </div>
         </div>
-        {state.site && <Score onFixIssues={prefillFix} />}
+
+        {state.site ? (
+          <div className="card p-6"><Score onFixIssues={prefillFix} /></div>
+        ) : (
+          <div className="card flex flex-col justify-between p-6">
+            <div>
+              <h2 className="text-2xl">{saved.published ? "Your site is live" : "Ready to go live"}</h2>
+              <p className="mt-2 text-sm text-muted">
+                {saved.published
+                  ? "Share your link with ?utm_source=x or ?utm_source=email to track which channels send the most leads."
+                  : "Publish your website to start tracking visits, package clicks, booking clicks, and live enquiries."}
+              </p>
+            </div>
+            {saved.published && (
+              <button className="btn btn-quiet mt-4 self-start" onClick={copyLink}>
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? "Copied live link" : "Copy live link"}
+              </button>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -564,7 +851,7 @@ function Score({ onFixIssues }: { onFixIssues?: (prompt: string) => void }) {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
-            <div className="card mt-4 p-4">
+            <div className="mt-4 border-t border-line pt-4">
               {wrong.length > 0 ? (
                 <ul>
                   {wrong.map((f, i) => (

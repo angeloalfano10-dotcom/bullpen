@@ -4,6 +4,7 @@ import { refundSpend, slowly, withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
 import { commit } from "@/lib/data";
 import { requireKey } from "@/lib/llm";
+import { COSTS } from "@/lib/plans";
 import { findCustomer } from "@/lib/sales";
 import { CHANNELS, draftQuote, INTENTS, writeMessage } from "@/lib/write";
 
@@ -29,17 +30,17 @@ export const POST = withUser(async (req) => {
   const input = parsed.data;
   const customer = findCustomer(input.customer);
   requireKey();
-  await spend();
+  await spend(COSTS.write);
   await commit();
 
   return await slowly(async () => {
     try {
       return input.type === "message"
-        ? await writeMessage(customer, input.wish, { channel: input.channel, intent: input.intent })
-        : await draftQuote(customer, input.job);
+        ? await writeMessage(customer, input.wish, { channel: input.channel, intent: input.intent, signal: req.signal })
+        : await draftQuote(customer, input.job, req.signal);
     } catch (err) {
-      await refundSpend();
+      await refundSpend(COSTS.write);
       throw err;
     }
-  });
+  }, req.signal);
 });

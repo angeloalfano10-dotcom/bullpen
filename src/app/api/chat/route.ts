@@ -5,18 +5,19 @@ import { refundSpend, withUser } from "@/lib/api";
 import { spend } from "@/lib/billing";
 import { commit } from "@/lib/data";
 import { requireKey } from "@/lib/llm";
+import { COSTS } from "@/lib/plans";
 
 const body = z.object({
   agent: z.enum(["elena", "marcus", "sam", "maya"]),
   text: z.string().trim().min(1).max(4000),
 });
 
-/** Streams newline-delimited JSON: {delta} and {artifact} lines, then {done} or {error}. */
+/** Streams newline-delimited JSON: {delta}, {status}, and {artifact} lines, then {done} or {error}. */
 async function handle(req: NextRequest) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Type a message first." }, { status: 400 });
   requireKey();
-  await spend();
+  await spend(COSTS.chat);
   await commit();
 
   const encoder = new TextEncoder();
@@ -42,12 +43,16 @@ async function handle(req: NextRequest) {
             (artifact) => {
               emitted = true;
               send({ artifact });
-            }
+            },
+            (status) => {
+              send({ status });
+            },
+            req.signal
           );
           await commit();
           send({ done: true });
         } catch (err) {
-          if (!emitted) await refundSpend();
+          if (!emitted) await refundSpend(COSTS.chat);
           send({ error: err instanceof Error ? err.message : "Something went wrong." });
         }
         try {

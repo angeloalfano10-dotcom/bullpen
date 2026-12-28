@@ -9,7 +9,13 @@ export function AuthCallback() {
     void import("@netlify/identity").then(async ({ handleAuthCallback }) => {
       try {
         const result = await handleAuthCallback();
-        if (result) window.location.replace(result.type === "recovery" ? "/login?new=1" : "/app");
+        if (!result) return;
+        if (result.type === "recovery") return window.location.replace("/login?new=1");
+        let handoff = "";
+        try {
+          handoff = localStorage.getItem("bullpen-handoff") || "";
+        } catch {}
+        window.location.replace(handoff ? `/app?handoff=${encodeURIComponent(handoff)}` : "/app");
       } catch {
         window.location.replace("/login?expired=1");
       }

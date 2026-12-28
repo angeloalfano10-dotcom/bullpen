@@ -1,11 +1,11 @@
-// Subscriptions through Stripe, plus the monthly AI allowance that protects the owner's bill.
-// Plan status is read back from Stripe every few minutes, so no webhook has to be set up.
+// Subscriptions through Stripe, plus account-level monthly AI allowance shared across all workspaces.
 import Stripe from "stripe";
 import type { Account } from "./auth";
-import { commit, hosted, refresh } from "./data";
+import { commit, getAccount, hosted, linkStripeCustomer, refresh, saveAccount } from "./data";
 import { LlmError } from "./llm";
 import { PLANS } from "./plans";
-import { getState, save } from "./store";
+import type { BillingStatus } from "./state";
+import { getState } from "./store";
 
 export const paymentsOn = () => Boolean(process.env.STRIPE_SECRET_KEY);
 const stripe = () => {
@@ -13,29 +13,63 @@ const stripe = () => {
   return new Stripe(process.env.STRIPE_SECRET_KEY!);
 };
 
+function toBillingStatus(status?: string): BillingStatus {
+  if (status === "active" || status === "trialing" || status === "past_due" || status === "canceled" || status === "incomplete") {
+    return status;
+  }
+  return "none";
+}
+
+function periodEndIso(sub: Stripe.Subscription): string | undefined {
+  const raw = (sub as unknown as { current_period_end?: number; items?: { data?: { current_period_end?: number }[] } });
+  const ts = raw.current_period_end ?? raw.items?.data?.[0]?.current_period_end;
+  return typeof ts === "number" && ts > 0 ? new Date(ts * 1000).toISOString() : undefined;
+}
+
 export async function syncBilling(force = false): Promise<void> {
-  const { billing } = getState();
-  if (!paymentsOn() || !billing.customerId) return;
-  if (!force && Date.now() - (billing.checkedAt ?? 0) < 10 * 60_000) return;
+  const acc = getAccount();
+  if (!paymentsOn() || !acc.billing.customerId) return;
+  if (!force && Date.now() - (acc.billing.checkedAt ?? 0) < 10 * 60_000) return;
   try {
-    const subs = await stripe().subscriptions.list({ customer: billing.customerId, status: "all", limit: 10 });
-    const pro = subs.data.some((s) => ["active", "trialing", "past_due"].includes(s.status));
-    Object.assign(getState().billing, { pro, checkedAt: Date.now() });
-    save();
+    const subs = await stripe().subscriptions.list({ customer: acc.billing.customerId, status: "all", limit: 10 });
+    const priority = ["active", "trialing", "past_due", "incomplete", "canceled"];
+    const best =
+      subs.data
+        .slice()
+        .sort((a, b) => (priority.indexOf(a.status) === -1 ? 99 : priority.indexOf(a.status)) - (priority.indexOf(b.status) === -1 ? 99 : priority.indexOf(b.status)))[0] ??
+      null;
+    const status = toBillingStatus(best?.status);
+    const pro = status === "active" || status === "trialing" || status === "past_due";
+    Object.assign(acc.billing, {
+      pro,
+      status,
+      currentPeriodEnd: best ? periodEndIso(best) : undefined,
+      checkedAt: Date.now(),
+    });
+    saveAccount();
   } catch (err) {
     console.error("Could not check the subscription:", err);
   }
 }
 
 async function ensureCustomer(client: Stripe, user: Account): Promise<string> {
-  const { billing } = getState();
-  if (billing.customerId) return billing.customerId;
+  const acc = getAccount();
+  if (acc.billing.customerId) {
+    await linkStripeCustomer(acc.billing.customerId, user.id);
+    return acc.billing.customerId;
+  }
   if (user.email) {
     const existing = await client.customers.list({ email: user.email, limit: 5 });
-    const match = existing.data.find((c) => !c.deleted && (!c.metadata?.userId || c.metadata.userId === user.id));
+    // Security: only attach to an existing Stripe customer if metadata.userId matches OR the account email is verified.
+    const match = existing.data.find(
+      (c) =>
+        !c.deleted &&
+        (c.metadata?.userId === user.id || (!c.metadata?.userId && Boolean(user.emailVerified)))
+    );
     if (match) {
-      billing.customerId = match.id;
-      save();
+      acc.billing.customerId = match.id;
+      saveAccount();
+      await linkStripeCustomer(match.id, user.id);
       return match.id;
     }
   }
@@ -43,17 +77,29 @@ async function ensureCustomer(client: Stripe, user: Account): Promise<string> {
     { email: user.email, metadata: { userId: user.id } },
     { idempotencyKey: `bullpen-customer-${user.id}` }
   );
-  billing.customerId = created.id;
-  save();
+  acc.billing.customerId = created.id;
+  saveAccount();
+  await linkStripeCustomer(created.id, user.id);
   return created.id;
+}
+
+/** Cancels all active/trialing/past_due Stripe subscriptions before self-serve account deletion. */
+export async function cancelActiveSubscriptions(customerId?: string): Promise<void> {
+  if (!paymentsOn() || !customerId) return;
+  const client = stripe();
+  const subs = await client.subscriptions.list({ customer: customerId, status: "all", limit: 20 });
+  const live = subs.data.filter((s) => ["active", "trialing", "past_due", "incomplete"].includes(s.status));
+  for (const sub of live) {
+    await client.subscriptions.cancel(sub.id);
+  }
 }
 
 export async function checkout(user: Account, origin: string): Promise<string> {
   const client = stripe();
   await ensureCustomer(client, user);
   await syncBilling(true);
-  const { billing } = getState();
-  if (billing.pro) throw new LlmError("You're already on Pro.", 400);
+  const acc = getAccount();
+  if (acc.billing.pro) throw new LlmError("You're already on Pro.", 400);
   const priceId = process.env.STRIPE_PRICE_ID?.trim();
   const lineItem: Stripe.Checkout.SessionCreateParams.LineItem = priceId
     ? { quantity: 1, price: priceId }
@@ -68,8 +114,10 @@ export async function checkout(user: Account, origin: string): Promise<string> {
       };
   const session = await client.checkout.sessions.create({
     mode: "subscription",
-    customer: billing.customerId!,
+    customer: acc.billing.customerId!,
     allow_promotion_codes: true,
+    metadata: { userId: user.id },
+    subscription_data: { metadata: { userId: user.id } },
     line_items: [lineItem],
     success_url: `${origin}/app/account?upgraded=1`,
     cancel_url: `${origin}/app/account`,
@@ -78,42 +126,55 @@ export async function checkout(user: Account, origin: string): Promise<string> {
 }
 
 export async function portal(origin: string): Promise<string> {
-  const { customerId } = getState().billing;
+  const { customerId } = getAccount().billing;
   if (!customerId) throw new LlmError("There's no subscription to manage yet.", 400);
   return (await stripe().billingPortal.sessions.create({ customer: customerId, return_url: `${origin}/app/account` })).url;
 }
 
 export function allowance() {
-  const state = getState();
+  const acc = getAccount();
+  const fallback = getState();
+  const billing = acc.billing.customerId || acc.billing.pro ? acc.billing : fallback.billing;
+  const usage = acc.usage.month ? acc.usage : fallback.usage;
   const month = new Date().toISOString().slice(0, 7);
-  return { used: state.usage.month === month ? state.usage.count : 0, limit: PLANS[state.billing.pro ? "pro" : "free"].actions, month };
+  return {
+    used: usage.month === month ? usage.count : 0,
+    limit: PLANS[billing.pro ? "pro" : "free"].actions,
+    month,
+    pro: billing.pro,
+  };
 }
 
-/** Count one AI action, or refuse if this month's are used up. */
-export async function spend(): Promise<void> {
+/** Count weighted AI action(s) against the account-level monthly allowance, or refuse if used up. */
+export async function spend(amount = 1): Promise<void> {
+  const cost = Math.max(1, Math.round(amount));
   await syncBilling();
-  const { used, limit, month } = allowance();
-  if (hosted() && used >= limit) {
+  const acc = getAccount();
+  const { used, limit, month, pro } = allowance();
+  if (hosted() && used + cost > limit) {
     throw new LlmError(
-      getState().billing.pro
+      pro
         ? "You've used this month's AI actions. They reset on the 1st."
-        : "You've used your free AI actions for this month. Upgrade on the Account screen for more.",
+        : used >= limit
+          ? "You've used your free AI actions for this month. Upgrade on the Account screen for more."
+          : `This action uses ${cost} AI credits, and you have ${Math.max(0, limit - used)} left this month. Upgrade on the Account screen for more.`,
       402
     );
   }
-  getState().usage = { month, count: used + 1 };
-  save();
+  acc.usage = { month, count: used + cost };
+  saveAccount();
 }
 
-/** Refunds one AI action when an AI request fails before delivering output. */
-export async function refundSpend(): Promise<void> {
+/** Refunds weighted AI action(s) when an AI request fails before delivering output. */
+export async function refundSpend(amount = 1): Promise<void> {
+  const cost = Math.max(1, Math.round(amount));
   try {
     await refresh();
-    const state = getState();
+    const acc = getAccount();
     const month = new Date().toISOString().slice(0, 7);
-    if (state.usage.month === month && state.usage.count > 0) {
-      state.usage = { month, count: state.usage.count - 1 };
-      save();
+    if (acc.usage.month === month && acc.usage.count > 0) {
+      acc.usage = { month, count: Math.max(0, acc.usage.count - cost) };
+      saveAccount();
       await commit();
     }
   } catch {

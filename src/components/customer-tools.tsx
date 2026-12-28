@@ -9,9 +9,10 @@ import { ThinkingLoader } from "./affect/thinking-loader";
 import { request, useApp } from "./app";
 import { enter } from "./fx";
 import { useTheme } from "./theme";
+import { normalizeHost } from "@/lib/money";
 import type { Prospect } from "@/lib/state";
 
-const FIND_CACHE = "bullpen-find-cache";
+type FindFilter = "all" | "email" | "phone";
 
 function safeHref(raw: string): string {
   const trimmed = raw.trim();
@@ -63,22 +64,28 @@ export function AddPeople({ close }: { close: () => void }) {
 export function FindPeople({ close }: { close: () => void }) {
   const { state, act } = useApp();
   const theme = useTheme();
+  const cacheKey = `bullpen-find-cache:${state.activeWorkspaceId || "default"}`;
   const defaultWho = state.business?.leadQuery?.who || state.business?.customers || state.business?.icp || "";
   const defaultWhere = state.business?.leadQuery?.where || state.business?.location || state.business?.country || "";
 
   const [who, setWho] = React.useState(defaultWho);
   const [where, setWhere] = React.useState(defaultWhere);
+  const [filter, setFilter] = React.useState<FindFilter>("all");
   const [busy, setBusy] = React.useState(false);
   const [savingAll, setSavingAll] = React.useState(false);
   const [searched, setSearched] = React.useState(false);
   const [error, setError] = React.useState("");
   const [found, setFound] = React.useState<Prospect[]>([]);
 
-  // Restore last search results from sessionStorage so closing doesn't lose paid search results.
+  // Restore last search results per workspace so closing doesn't lose paid search results.
   React.useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(FIND_CACHE);
-      if (!raw) return;
+      const raw = sessionStorage.getItem(cacheKey);
+      if (!raw) {
+        setFound([]);
+        setSearched(false);
+        return;
+      }
       const cached = JSON.parse(raw) as { who?: string; where?: string; found?: Prospect[] };
       if (cached.who) setWho(cached.who);
       if (cached.where !== undefined) setWhere(cached.where);
@@ -89,10 +96,21 @@ export function FindPeople({ close }: { close: () => void }) {
     } catch {
       // Ignore malformed cache
     }
-  }, []);
+  }, [cacheKey]);
 
-  const saved = new Set(state.customers.map((c) => c.link).filter(Boolean));
-  const unsaved = found.filter((p) => !saved.has(p.link));
+  const savedHosts = new Set(state.customers.map((c) => normalizeHost(c.link)).filter(Boolean));
+  const savedEmails = new Set(state.customers.map((c) => c.email.trim().toLowerCase()).filter(Boolean));
+  const isSaved = (p: Prospect) => {
+    const h = normalizeHost(p.link);
+    const e = p.email.trim().toLowerCase();
+    return Boolean((h && savedHosts.has(h)) || (e && savedEmails.has(e)));
+  };
+  const filtered = found.filter((p) => {
+    if (filter === "email") return Boolean(p.email);
+    if (filter === "phone") return Boolean(p.phone || p.whatsapp);
+    return true;
+  });
+  const unsaved = filtered.filter((p) => !isSaved(p));
 
   const search = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -103,9 +121,10 @@ export function FindPeople({ close }: { close: () => void }) {
       const res = await request<{ found: Prospect[] }>("/api/find", { who, where });
       const list = Array.isArray(res.found) ? res.found : [];
       setFound(list);
+      setFilter("all");
       setSearched(true);
       try {
-        sessionStorage.setItem(FIND_CACHE, JSON.stringify({ who, where, found: list }));
+        sessionStorage.setItem(cacheKey, JSON.stringify({ who, where, found: list }));
       } catch {
         // Ignore storage quota issues
       }
@@ -120,6 +139,9 @@ export function FindPeople({ close }: { close: () => void }) {
     email: p.email.slice(0, 200),
     phone: p.phone.slice(0, 40),
     link: safeHref(p.link),
+    whatsapp: (p.whatsapp ?? "").slice(0, 60),
+    social: safeHref(p.social ?? ""),
+    ...(p.mxValid !== undefined ? { mxValid: p.mxValid } : {}),
     need: (p.opener ? `${p.why} — Opener: ${p.opener}` : p.why).slice(0, 400),
   });
 
@@ -131,6 +153,9 @@ export function FindPeople({ close }: { close: () => void }) {
     await act({ type: "addCustomers", source: "search", people: unsaved.map(toPerson) });
     setSavingAll(false);
   };
+
+  const emailCount = found.filter((p) => Boolean(p.email)).length;
+  const phoneCount = found.filter((p) => Boolean(p.phone || p.whatsapp)).length;
 
   return (
     <motion.section {...enter()} className="card mt-6 p-6">
@@ -147,7 +172,7 @@ export function FindPeople({ close }: { close: () => void }) {
       {busy && (
         <div className="mt-6 flex items-center gap-3" role="status">
           <ThinkingOrb state="searching" size={32} theme={theme} />
-          <ThinkingLoader phases={["Marcus is searching the web", "Opening each website", "Looking for ways to reach them"]} interval={3500} />
+          <ThinkingLoader phases={["Marcus is searching the web", "Opening each website", "Checking contacts & MX records"]} interval={3500} />
         </div>
       )}
 
@@ -163,57 +188,87 @@ export function FindPeople({ close }: { close: () => void }) {
       {!busy && found.length > 0 && (
         <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-label">{found.length} verified {found.length === 1 ? "business" : "businesses"} found</p>
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter prospects">
+              {(
+                [
+                  { id: "all", label: `All (${found.length})` },
+                  { id: "email", label: `Has email (${emailCount})` },
+                  { id: "phone", label: `Has phone (${phoneCount})` },
+                ] as { id: FindFilter; label: string }[]
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={`btn !px-3 !py-1 !text-xs ${filter === f.id ? "" : "btn-quiet"}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
             {unsaved.length > 0 ? (
               <button className="btn btn-accent" disabled={savingAll} onClick={keepAll}>
                 {savingAll ? "Saving…" : `Save all (${unsaved.length})`}
               </button>
-            ) : (
+            ) : filtered.length > 0 ? (
               <span className="inline-flex items-center gap-1.5 text-sm text-accent"><Check className="h-4 w-4" /> All saved</span>
-            )}
+            ) : null}
           </div>
-          <ul className="mt-3 border-t border-line">
-            {found.map((p, i) => {
-              const siteUrl = safeHref(p.link);
-              const waUrl = p.whatsapp ? safeHref(p.whatsapp) : "";
-              const socialUrl = p.social ? safeHref(p.social) : "";
-              return (
-                <motion.li key={p.link || `${p.name}-${i}`} {...enter(i)} className="flex items-start gap-4 border-b border-line py-4">
-                  <div className="min-w-0 flex-1">
-                    {siteUrl ? (
-                      <a href={siteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium hover:underline">
-                        {p.name} <ExternalLink className="h-3.5 w-3.5 text-muted" />
-                      </a>
-                    ) : (
-                      <p className="font-medium">{p.name}</p>
-                    )}
-                    <p className="mt-1 text-sm text-label">{p.why}</p>
-                    {p.opener && (
-                      <p className="mt-1.5 text-sm"><span className="text-muted">Opener:</span> {p.opener}</p>
-                    )}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-                      <span className="break-words">{[p.email, p.phone].filter(Boolean).join(", ") || (!waUrl && !socialUrl ? "No contact details on their website" : "")}</span>
-                      {waUrl && (
-                        <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
-                          <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
-                        </a>
+
+          {filtered.length === 0 ? (
+            <p className="mt-4 border-t border-line py-6 text-sm text-muted">No matches with that filter. Switch back to All to view every verified website.</p>
+          ) : (
+            <ul className="mt-3 border-t border-line">
+              {filtered.map((p, i) => {
+                const siteUrl = safeHref(p.link);
+                const waUrl = p.whatsapp ? safeHref(p.whatsapp) : "";
+                const socialUrl = p.social ? safeHref(p.social) : "";
+                return (
+                  <motion.li key={p.link || `${p.name}-${i}`} {...enter(i)} className="flex items-start gap-4 border-b border-line py-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {siteUrl ? (
+                          <a href={siteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-medium hover:underline">
+                            {p.name} <ExternalLink className="h-3.5 w-3.5 text-muted" />
+                          </a>
+                        ) : (
+                          <p className="font-medium">{p.name}</p>
+                        )}
+                        {p.mxValid && (
+                          <span className="rounded border border-accent/40 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                            Verified MX
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm text-label">{p.why}</p>
+                      {p.opener && (
+                        <p className="mt-1.5 text-sm"><span className="text-muted">Opener:</span> {p.opener}</p>
                       )}
-                      {socialUrl && (
-                        <a href={socialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
-                          Social <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+                        <span className="break-words">{[p.email, p.phone].filter(Boolean).join(", ") || (!waUrl && !socialUrl ? "No contact details on their website" : "")}</span>
+                        {waUrl && (
+                          <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
+                            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                          </a>
+                        )}
+                        {socialUrl && (
+                          <a href={socialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-label hover:text-ink hover:underline">
+                            Social <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  {saved.has(p.link) ? (
-                    <span className="flex items-center gap-1.5 py-2 text-sm text-accent"><Check className="h-4 w-4" /> Saved</span>
-                  ) : (
-                    <button className="btn btn-quiet shrink-0" onClick={() => keep(p)}>Save</button>
-                  )}
-                </motion.li>
-              );
-            })}
-          </ul>
+                    {isSaved(p) ? (
+                      <span className="flex items-center gap-1.5 py-2 text-sm text-accent"><Check className="h-4 w-4" /> Saved</span>
+                    ) : (
+                      <button className="btn btn-quiet shrink-0" onClick={() => keep(p)}>Save</button>
+                    )}
+                  </motion.li>
+                );
+              })}
+            </ul>
+          )}
           <p className="mt-4 text-sm text-muted">Every website here opened just now, and contact details come from the site itself. Many countries limit unasked-for sales emails, so check your local rules and write to people one at a time.</p>
         </>
       )}

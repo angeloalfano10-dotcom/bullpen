@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/api";
 import { blobs, hosted } from "@/lib/data";
 import { cleanUrl } from "@/lib/fetch-site";
 import { fail } from "@/lib/http";
-import { checkSite, type SiteCheck } from "@/lib/site-check";
+import { checkSite, saveAuditSnapshot, type SiteCheck } from "@/lib/site-check";
 
 const body = z.object({ url: z.string().trim().min(3).max(300) });
 const TTL_MS = 10 * 60_000;
@@ -46,7 +46,7 @@ async function setCached(key: string, check: SiteCheck): Promise<void> {
   }
 }
 
-/** Public: the free check on the front page. Rate-limited and cached 10 minutes per URL. */
+/** Public: the free check on the front page. Rate-limited, cached 10m, and saved as a shareable /audit/[id] snapshot. */
 export async function POST(req: NextRequest) {
   try {
     if (!(await rateLimit(req, "check", 20, 600))) {
@@ -61,8 +61,10 @@ export async function POST(req: NextRequest) {
     if (cached) return NextResponse.json(cached);
 
     const { check } = await checkSite(normalized);
-    await setCached(cacheKey, check);
-    return NextResponse.json(check);
+    const auditId = await saveAuditSnapshot(check);
+    const withId: SiteCheck = { ...check, auditId };
+    await setCached(cacheKey, withId);
+    return NextResponse.json(withId);
   } catch (err) {
     return fail(err);
   }

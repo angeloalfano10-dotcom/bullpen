@@ -12,8 +12,10 @@ import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { request, useApp } from "@/components/app";
 import { enter } from "@/components/fx";
 import { Markdown } from "@/components/Markdown";
+import { ArtifactApplyBar } from "@/components/task-card";
 import { useTheme } from "@/components/theme";
 import { SCALE_GOALS, START_GOALS } from "@/lib/goals";
+import { niceDay } from "@/lib/money";
 import { isDone, progress } from "@/lib/progress";
 import type { Fix } from "@/lib/state";
 import { agent } from "@/lib/team";
@@ -25,8 +27,10 @@ export default function Plan() {
   const [picked, setPicked] = React.useState<string | null>(null);
   const [waveBusy, setWaveBusy] = React.useState(false);
   const [waveError, setWaveError] = React.useState("");
+  const [showPast, setShowPast] = React.useState(false);
   const open = state.fixes.find((f) => f.id === picked) ?? current;
   const allLive = state.fixes.length > 0 && done >= state.fixes.length;
+  const pastPlans = state.pastPlans ?? [];
   const list = React.useRef<HTMLUListElement>(null);
 
   // Anime.js draws each finished fix's tick.
@@ -119,8 +123,52 @@ export default function Plan() {
           <button className="cursor-pointer underline underline-offset-4 hover:text-ink" onClick={() => { redo(true); window.scrollTo(0, 0); }}>
             Make a new plan
           </button>
-          . Your customers and quotes stay.
+          . Your customers, chats, files and quotes stay.
         </p>
+
+        {pastPlans.length > 0 && (
+          <div className="mt-8 border-t border-line pt-6">
+            <button
+              type="button"
+              aria-expanded={showPast}
+              onClick={() => setShowPast((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-label hover:text-ink"
+            >
+              Past waves ({pastPlans.length})
+              <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${showPast ? "rotate-180" : ""}`} />
+            </button>
+            <AnimatePresence initial={false}>
+              {showPast && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.3 }}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-4 space-y-3">
+                    {pastPlans.map((wave, idx) => (
+                      <div key={`${wave.createdAt}-${idx}`} className="card p-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <p className="font-medium text-sm">{wave.goal || "Previous plan"}</p>
+                          <span className="text-xs text-muted">{niceDay(wave.createdAt)}</span>
+                        </div>
+                        <ul className="mt-2 space-y-1 text-sm text-muted">
+                          {wave.fixes.map((f) => (
+                            <li key={f.id} className="flex items-center justify-between gap-2">
+                              <span className="truncate">• {f.title}</span>
+                              <span className="shrink-0 text-xs">{agent(f.agent).name}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </section>
     </>
   );
@@ -187,6 +235,7 @@ function Focus({ fix, next }: { fix: Fix; next: boolean }) {
               )}
           </div>
           {task?.status === "failed" && <p className="bad mt-4">{task.error}</p>}
+          {task?.status === "done" && task.artifact && <ArtifactApplyBar artifact={task.artifact} />}
 
           <AnimatePresence initial={false}>
             {expanded && task?.status === "done" && task.result && (

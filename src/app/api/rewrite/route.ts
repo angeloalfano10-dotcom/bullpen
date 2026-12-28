@@ -5,6 +5,7 @@ import { spend } from "@/lib/billing";
 import { commit } from "@/lib/data";
 import { complete, LlmError, readJson, requireKey } from "@/lib/llm";
 import { normalizeRichPage, RICH_PAGE_PROMPT_GUIDE, RICH_PAGE_SCHEMA, richPageZod } from "@/lib/plan";
+import { COSTS } from "@/lib/plans";
 import { PAGE_THEMES } from "@/lib/state";
 import { getState } from "@/lib/store";
 
@@ -54,7 +55,7 @@ export const POST = withUser(async (req: NextRequest) => {
   }
 
   requireKey();
-  await spend();
+  await spend(COSTS.rewrite);
   await commit();
 
   const { page: currentPage, fullUpgrade } = parsed.data;
@@ -97,6 +98,9 @@ export const POST = withUser(async (req: NextRequest) => {
         effort: "none",
         maxTokens: 3200,
         maxAttempts: 2,
+        timeoutMs: 22_000,
+        signal: req.signal,
+        route: fullUpgrade ? "rewrite.full" : "rewrite.edit",
         schema: RICH_PAGE_SCHEMA,
         messages: [
           {
@@ -123,8 +127,8 @@ export const POST = withUser(async (req: NextRequest) => {
         throw new LlmError("Sam's rewrite didn't come out cleanly. Please try again.");
       }
     } catch (err) {
-      await refundSpend();
+      await refundSpend(COSTS.rewrite);
       throw err;
     }
-  });
+  }, req.signal);
 });

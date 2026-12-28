@@ -27,6 +27,19 @@ export function todos(state: Known): Todo[] {
   const today = day();
   const isStart = state.mode === "start";
 
+  // 0. Accepted quotes not yet marked paid (closest thing to cash in hand).
+  for (const q of state.quotes.filter((q) => q.status === "accepted" && !q.paidAt)) {
+    const c = state.customers.find((x) => x.id === q.customerId);
+    const amount = money(total(q), q.currency);
+    list.push({
+      id: `unpaid-${q.id}`,
+      title: `Collect payment for ${q.title} (${amount})`,
+      detail: `${c ? `${c.name} accepted` : "Client accepted"} this quote — confirm payment or mark it paid once received.`,
+      button: "Open quote",
+      href: `/app/quotes/${q.id}`,
+    });
+  }
+
   // 1. Hot inbound enquiries from the hosted page always come first.
   for (const c of state.customers.filter((c) => c.stage === "new" && c.source === "page")) {
     list.push({

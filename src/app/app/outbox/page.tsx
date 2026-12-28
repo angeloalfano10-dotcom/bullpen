@@ -1,10 +1,10 @@
 "use client";
 
-// Outbox & Autopilot: configure autonomous email sending, daily Nightshift, and review every sent email.
+// Outbox & Autopilot: configure autonomous email sending with deliverability guardrails, daily Nightshift, and review every sent email.
 import * as React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Check, ChevronDown, Mail, Play } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Mail, Play, Send } from "lucide-react";
 import { ThinkingLoader } from "@/components/affect/thinking-loader";
 import { useApp } from "@/components/app";
 import { enter } from "@/components/fx";
@@ -15,20 +15,56 @@ export default function OutboxPage() {
   const { state, act } = useApp();
   const ap = state.autopilot;
   const biz = state.business;
+  const readiness = state.emailReadiness ?? { ready: state.emailConfigured };
+  const manualSentCount = state.manualSentCount ?? 0;
 
+  const defaultReply = biz?.replyToEmail ?? biz?.ownerEmail ?? (state.account.email.includes(".") ? state.account.email : "");
   const [enabled, setEnabled] = React.useState(ap.enabled);
   const [autoSend, setAutoSend] = React.useState(ap.autoSend);
   const [dailySendCap, setDailySendCap] = React.useState(ap.dailySendCap);
   const [senderName, setSenderName] = React.useState(biz?.senderName ?? biz?.name ?? "");
-  const defaultReply = biz?.replyToEmail ?? biz?.ownerEmail ?? (state.account.email.includes(".") ? state.account.email : "");
   const [replyToEmail, setReplyToEmail] = React.useState(defaultReply);
   const [saving, setSaving] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
-  const [runningShift, setRunningShift] = React.useState(false);
+  const [testing, setTesting] = React.useState(false);
+  const [testSentMsg, setTestSentMsg] = React.useState("");
+  const [startingShift, setStartingShift] = React.useState(false);
+  const [shiftCompletedMsg, setShiftCompletedMsg] = React.useState("");
   const [openId, setOpenId] = React.useState<string | null>(null);
 
+  // Sync form fields whenever workspace or saved settings change (#73).
+  React.useEffect(() => {
+    setEnabled(ap.enabled);
+    setAutoSend(ap.autoSend);
+    setDailySendCap(ap.dailySendCap);
+    setSenderName(biz?.senderName ?? biz?.name ?? "");
+    setReplyToEmail(defaultReply);
+  }, [state.activeWorkspaceId, ap.enabled, ap.autoSend, ap.dailySendCap, biz?.senderName, biz?.name, defaultReply]);
+
+  // Surface a crisp completion notice when Nightshift finishes (#74).
+  const prevLastRunRef = React.useRef(ap.lastRunAt);
+  React.useEffect(() => {
+    if (ap.lastRunAt && prevLastRunRef.current && ap.lastRunAt !== prevLastRunRef.current) {
+      setShiftCompletedMsg(ap.lastSummary || "Nightshift finished.");
+      const t = setTimeout(() => setShiftCompletedMsg(""), 8000);
+      prevLastRunRef.current = ap.lastRunAt;
+      return () => clearTimeout(t);
+    }
+    prevLastRunRef.current = ap.lastRunAt;
+  }, [ap.lastRunAt, ap.lastSummary]);
+
+  const nightshiftRunning = Boolean(ap.runningAt) || startingShift;
   const todayPrefix = day();
-  const sentToday = state.outbox.filter((e) => e.status === "sent" && e.mode !== "notification" && e.sentAt.startsWith(todayPrefix)).length;
+  const sentToday =
+    state.emailDaily?.sent ??
+    state.outbox.filter((e) => e.status === "sent" && e.mode !== "notification" && e.sentAt.startsWith(todayPrefix)).length;
+  const accountDailyLimit = state.emailDaily?.limit ?? dailySendCap;
+
+  const hasSender = Boolean(senderName.trim());
+  const hasReplyTo = Boolean(replyToEmail.trim());
+  const hasProof = Boolean(ap.testSentAt) || manualSentCount >= 3;
+  const canSendTest = Boolean(readiness.hasResendKey ?? readiness.ready) && hasReplyTo;
+  const canEnableAutoSend = readiness.ready && hasSender && hasReplyTo && hasProof;
 
   const dirty =
     enabled !== ap.enabled ||
@@ -42,8 +78,7 @@ export default function OutboxPage() {
     setSaving(true);
     setSaved(false);
     const cap = Math.min(25, Math.max(1, Math.round(Number(dailySendCap) || 5)));
-    const ok1 = await act({ type: "saveAutopilot", enabled, autoSend, dailySendCap: cap });
-    const ok2 = biz
+    const okBiz = biz
       ? await act({
           type: "updateBusiness",
           business: {
@@ -53,18 +88,39 @@ export default function OutboxPage() {
           },
         })
       : true;
+    const okAp = okBiz ? await act({ type: "saveAutopilot", enabled, autoSend: canEnableAutoSend ? autoSend : false, dailySendCap: cap }) : false;
     setSaving(false);
-    if (ok1 && ok2) {
+    if (okBiz && okAp) {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     }
   };
 
+  const sendTest = async () => {
+    if (testing || !canSendTest) return;
+    setTesting(true);
+    setTestSentMsg("");
+    if (biz && (senderName.trim() !== (biz.senderName ?? "") || replyToEmail.trim() !== defaultReply)) {
+      await act({
+        type: "updateBusiness",
+        business: {
+          senderName: senderName.trim(),
+          replyToEmail: replyToEmail.trim(),
+          ownerEmail: replyToEmail.trim(),
+        },
+      });
+    }
+    const ok = await act({ type: "sendTestEmail" });
+    if (ok) setTestSentMsg(`Test email sent to ${replyToEmail.trim()}. Check your inbox!`);
+    setTesting(false);
+  };
+
   const runNightshift = async () => {
-    if (runningShift) return;
-    setRunningShift(true);
+    if (nightshiftRunning) return;
+    setStartingShift(true);
+    setShiftCompletedMsg("");
     await act({ type: "runNightshift" });
-    setRunningShift(false);
+    setStartingShift(false);
   };
 
   return (
@@ -72,75 +128,65 @@ export default function OutboxPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-5xl md:text-6xl">Outbox &amp; Autopilot</h1>
-          <p className="mt-2 text-muted">Send real emails on behalf of {biz?.name || "your business"} and run your daily AI manager.</p>
+          <p className="mt-2 text-muted">Send verified emails on behalf of {biz?.name || "your business"} and run your daily AI manager.</p>
         </div>
-        <button className="btn btn-accent" disabled={runningShift} onClick={runNightshift}>
-          <Play className="h-4 w-4" /> {runningShift ? "Running Nightshift…" : "Run Nightshift now"}
+        <button className="btn btn-accent" disabled={nightshiftRunning} onClick={runNightshift}>
+          <Play className="h-4 w-4" /> {nightshiftRunning ? "Nightshift running…" : "Run Nightshift now"}
         </button>
       </div>
 
-      {runningShift && (
+      {nightshiftRunning && (
         <div className="card halo p-5" role="status">
           <ThinkingLoader
             phases={[
               "Checking your pipeline and untouched leads",
               "Finding fresh verified buyers if needed",
-              "Drafting follow-ups and sending within your cap",
+              "Advancing follow-up sequences within your daily cap",
             ]}
             interval={2800}
           />
         </div>
       )}
 
+      {shiftCompletedMsg && !nightshiftRunning && (
+        <div className="card flex items-center gap-2.5 px-4 py-3 text-sm" role="status">
+          <Check className="h-4 w-4 shrink-0 text-accent" />
+          <span><strong className="font-medium">Nightshift complete:</strong> <span className="text-label">{shiftCompletedMsg}</span></span>
+        </div>
+      )}
+
       <motion.form {...enter()} onSubmit={saveAll} className="card space-y-5 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div className="flex items-center gap-2.5 text-sm">
-            <span className={`h-2 w-2 rounded-full ${state.emailConfigured ? "bg-accent" : "bg-muted"}`} aria-hidden="true" />
+            <span className={`h-2 w-2 rounded-full ${readiness.ready ? "bg-accent" : "bg-muted"}`} aria-hidden="true" />
             <span className="font-medium">
-              {state.emailConfigured ? "Live email sending active" : "Direct email sending not configured yet"}
+              {readiness.ready ? `Verified sender ready (${readiness.from})` : "Verified domain sender required for buyer outreach"}
             </span>
           </div>
           <span className="text-xs text-muted tabular-nums">
-            {sentToday} / {dailySendCap} sent today
+            {sentToday} / {accountDailyLimit} account daily emails · cap {dailySendCap}/day
           </span>
         </div>
 
-        {!state.emailConfigured && (
+        {!readiness.ready && (
           <p className="rounded border border-line bg-night/60 px-4 py-3 text-sm text-label">
-            Add <code className="text-ink">RESEND_API_KEY</code> (and optional <code className="text-ink">EMAIL_FROM</code>) in Netlify environment variables to send real emails directly from Bullpen. Until then, Maya drafts every pitch for 1-click sending via your own email app.
+            {readiness.reason || "Add RESEND_API_KEY and a verified EMAIL_FROM domain (not onboarding@resend.dev) in Netlify environment variables to send real emails directly from Bullpen."}
           </p>
         )}
 
-        <div className="space-y-3">
-          <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-4 transition-colors hover:border-strong">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">Daily Nightshift Autopilot</span>
-              <span className="mt-0.5 block text-sm text-muted">
-                Every morning at 7am UTC, Marcus tops up fresh verified buyers if leads run low, Maya drafts follow-ups for silent deals and opened quotes, and you get a Morning Briefing email.
-              </span>
+        {/* Exact From / Reply-To Preview */}
+        <div className="rounded border border-line bg-night/50 px-4 py-3 text-xs">
+          <p className="text-muted">How your outgoing emails appear to buyers</p>
+          <p className="mt-1.5 text-label">
+            <span className="text-muted">From:</span>{" "}
+            <span className="font-medium text-ink">
+              {senderName.trim() || biz?.name || "Your Business"} &lt;{readiness.from || "hello@yourdomain.com"}&gt;
             </span>
-          </label>
-
-          <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-4 transition-colors hover:border-strong">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
-              checked={autoSend}
-              onChange={(e) => setAutoSend(e.target.checked)}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">Auto-send outreach emails on my behalf</span>
-              <span className="mt-0.5 block text-sm text-muted">
-                Let Maya and Nightshift send real personalized emails directly within your daily cap. Never double-emails anyone already in your outbox.
-              </span>
-            </span>
-          </label>
+          </p>
+          <p className="mt-1 text-label">
+            <span className="text-muted">Reply-To:</span>{" "}
+            <span className="font-medium text-ink">{replyToEmail.trim() || "Not set — add below"}</span>
+          </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -175,6 +221,81 @@ export default function OutboxPage() {
           </label>
         </div>
 
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className="btn btn-quiet"
+              disabled={testing || !canSendTest}
+              onClick={sendTest}
+            >
+              <Send className="h-4 w-4" /> {testing ? "Sending test…" : "Send test email to myself"}
+            </button>
+            {ap.testSentAt && (
+              <span className="inline-flex items-center gap-1 text-xs text-accent">
+                <Check className="h-3.5 w-3.5" /> Test verified {niceDay(ap.testSentAt)}
+              </span>
+            )}
+            {testSentMsg && <span className="text-xs text-accent" role="status">{testSentMsg}</span>}
+          </div>
+          {!canSendTest && (
+            <p className="text-xs text-muted">
+              {!(readiness.hasResendKey ?? readiness.ready)
+                ? "Add RESEND_API_KEY in Netlify to enable sending test previews."
+                : "Enter your Reply-To & alert email above to send yourself a test preview."}
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-3 border-t border-line pt-4">
+          <label className="flex cursor-pointer items-start gap-3 rounded border border-line p-4 transition-colors hover:border-strong">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 font-medium">
+                Daily Nightshift Autopilot
+                <span className="rounded border border-accent/40 px-1.5 py-0.5 text-[10px] text-accent">Pro</span>
+              </span>
+              <span className="mt-0.5 block text-sm text-muted">
+                Every day, Marcus tops up verified buyers when leads run low, Maya advances 3-step follow-up sequences and nudges quiet or expiring quotes, and you receive a Morning Briefing email.
+              </span>
+            </span>
+          </label>
+
+          <label className={`flex items-start gap-3 rounded border border-line p-4 transition-colors ${canEnableAutoSend ? "cursor-pointer hover:border-strong" : "opacity-75"}`}>
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-[var(--color-accent)]"
+              disabled={!canEnableAutoSend}
+              checked={canEnableAutoSend && autoSend}
+              onChange={(e) => setAutoSend(e.target.checked)}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Auto-send outreach emails on my behalf</span>
+              <span className="mt-0.5 block text-sm text-muted">
+                Let Maya and Nightshift send personalized emails directly within your daily cap (with RFC 8058 one-click unsubscribe &amp; global bounce suppression).
+              </span>
+              {!canEnableAutoSend && (
+                <span className="mt-2 block text-xs text-accent">
+                  Safety checklist to unlock auto-send:{" "}
+                  {[
+                    !readiness.ready && "configure verified EMAIL_FROM",
+                    !hasSender && "add a sender name",
+                    !hasReplyTo && "add a reply-to email",
+                    !hasProof && `send a test email to yourself (or ${Math.max(0, 3 - manualSentCount)} more manual sends)`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+            </span>
+          </label>
+        </div>
+
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <button className="btn" disabled={saving || !dirty}>
             {saving ? "Saving…" : saved ? <><Check className="h-4 w-4" /> Saved</> : "Save autopilot settings"}
@@ -203,7 +324,7 @@ export default function OutboxPage() {
             <Mail className="mx-auto h-6 w-6 text-muted" />
             <p className="mt-3 font-medium">No emails sent from Bullpen yet</p>
             <p className="mt-1 text-sm text-muted">
-              Send a pitch directly from Today or any customer page, email a quote, or turn on Auto-send above.
+              Send a test email above, send a pitch from Today or Customers, or email a quote directly.
             </p>
             <Link href="/app/customers" className="btn btn-quiet mt-4">
               Open Customers <ArrowRight className="h-4 w-4" />

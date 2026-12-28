@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Eye, EyeOff } from "lucide-react";
 import { motion, MotionConfig } from "motion/react";
 import { Backdrop } from "./backdrop";
 import { enter } from "./fx";
@@ -15,25 +16,44 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
   const [mode, setMode] = React.useState<Mode>(start);
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [showPass, setShowPass] = React.useState(false);
   const [google, setGoogle] = React.useState<boolean | null>(null);
   const [contextHint, setContextHint] = React.useState("");
+  const [handoffId, setHandoffId] = React.useState("");
+  const [confirmSent, setConfirmSent] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [note, setNote] = React.useState("");
+
+  const nextAppUrl = (id: string) => (id ? `/app?handoff=${encodeURIComponent(id)}` : "/app");
 
   React.useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (query.has("new")) setMode("new");
     if (query.has("expired")) setError("That link has expired. Ask for a new one.");
     const intent = query.get("mode");
-    if (intent === "start" || intent === "scale") {
+    const handoff = query.get("handoff") || "";
+    const siteParam = query.get("site") || "";
+    if (handoff) {
+      setHandoffId(handoff);
+      try {
+        localStorage.setItem("bullpen-handoff", handoff);
+      } catch {}
+    }
+    if (siteParam) {
+      try {
+        localStorage.setItem(SAVED_SITE, siteParam);
+        localStorage.setItem(SAVED_MODE, "scale");
+        localStorage.removeItem(SAVED_IDEA);
+      } catch {}
+    } else if (intent === "start" || intent === "scale") {
       try {
         localStorage.setItem(SAVED_MODE, intent);
       } catch {}
     }
     try {
       const savedIdea = localStorage.getItem(SAVED_IDEA);
-      const savedSite = localStorage.getItem(SAVED_SITE);
+      const savedSite = siteParam || localStorage.getItem(SAVED_SITE);
       if (savedIdea) {
         const parsed = JSON.parse(savedIdea) as { name?: string };
         if (parsed?.name) setContextHint(`“${parsed.name}” is saved — create your account to build the launch plan.`);
@@ -45,7 +65,7 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
     } catch {}
     void import("@netlify/identity")
       .then(async ({ getSettings, getUser }) => {
-        if (!query.has("new") && (await getUser())) return window.location.replace("/app");
+        if (!query.has("new") && (await getUser())) return window.location.replace(nextAppUrl(handoff));
         setGoogle(Boolean((await getSettings()).providers.google));
       })
       .catch(() => setGoogle(false));
@@ -55,6 +75,7 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
     setMode(next);
     setError("");
     setNote("");
+    setConfirmSent(false);
   };
 
   const run = async (work: (id: typeof import("@netlify/identity")) => Promise<void>) => {
@@ -76,19 +97,23 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     void run(async (id) => {
+      const dest = nextAppUrl(handoffId);
       if (mode === "login") {
         await id.login(email, password);
-        window.location.assign("/app");
+        window.location.assign(dest);
       } else if (mode === "signup") {
         await id.signup(email, password);
-        if (await id.getUser()) window.location.assign("/app");
-        else setNote("Check your email and click the link to finish.");
+        if (await id.getUser()) window.location.assign(dest);
+        else {
+          setConfirmSent(true);
+          setNote("Check your inbox (and spam folder) and click the confirmation link to finish.");
+        }
       } else if (mode === "forgot") {
         await id.requestPasswordRecovery(email);
         setNote("If that email has an account, a reset link is on its way.");
       } else {
         await id.updateUser({ password });
-        window.location.assign("/app");
+        window.location.assign(dest);
       }
     });
   };
@@ -107,7 +132,7 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
           {contextHint && (mode === "signup" || mode === "login") && <p className="mt-2 text-sm text-label">{contextHint}</p>}
           {google === true && (mode === "login" || mode === "signup") && (
             <>
-              <button className="btn btn-quiet mt-6 w-full" disabled={busy} onClick={() => run(async (id) => id.oauthLogin("google"))}>
+              <button type="button" className="btn btn-quiet mt-6 w-full" disabled={busy} onClick={() => run(async (id) => id.oauthLogin("google"))}>
                 <span className="font-semibold">G</span> Continue with Google
               </button>
               <p className="mt-4 text-center text-sm text-muted">or use email</p>
@@ -117,12 +142,54 @@ export function AuthForm({ start }: { start: "login" | "signup" }) {
             {mode !== "new" && <label className="label">Email<input type="email" required autoComplete="email" className="field mt-1.5" value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
             {mode !== "forgot" && (
               <label className="label">{mode === "new" ? "New password" : "Password"}
-                <input type="password" required minLength={mode === "login" ? 1 : 8} autoComplete={mode === "login" ? "current-password" : "new-password"} className="field mt-1.5" value={password} onChange={(e) => setPassword(e.target.value)} />
+                <div className="relative mt-1.5">
+                  <input
+                    type={showPass ? "text" : "password"}
+                    required
+                    minLength={mode === "login" ? 1 : 8}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    className="field pr-11"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPass ? "Hide password" : "Show password"}
+                    aria-pressed={showPass}
+                    onClick={() => setShowPass((v) => !v)}
+                    className="absolute inset-y-0 right-1 flex w-9 cursor-pointer items-center justify-center text-muted hover:text-ink"
+                  >
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {mode !== "login" && <span className="mt-1 block text-xs font-normal text-muted">At least 8 characters.</span>}
               </label>
             )}
             {error && <p className="bad" role="alert">{error}</p>}
-            {note && <p className="text-sm" role="status">{note}</p>}
+            {note && (
+              <div className="space-y-2 text-sm" role="status">
+                <p>{note}</p>
+                {confirmSent && email && (
+                  <p className="text-xs text-muted">
+                    Didn&rsquo;t see it? Check spam or{" "}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={link}
+                      onClick={() =>
+                        void run(async (id) => {
+                          await id.requestPasswordRecovery(email);
+                          setNote("We sent a fresh link — check your inbox and spam folder.");
+                        })
+                      }
+                    >
+                      send a fresh link
+                    </button>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
             <button className="btn w-full" disabled={busy}>{{ login: "Log in", signup: "Create account", forgot: "Send reset link", new: "Save password" }[mode]}</button>
           </form>
           <div className="mt-5 space-y-2 text-center text-sm text-muted">

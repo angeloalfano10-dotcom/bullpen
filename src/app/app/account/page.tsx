@@ -4,11 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
-import { ArrowLeft, Check, Plus } from "lucide-react";
+import { ArrowLeft, Check, Download, Plus, Trash2 } from "lucide-react";
 import { request, useApp } from "@/components/app";
 import { enter } from "@/components/fx";
 import { CURRENCIES } from "@/lib/money";
-import { PLANS } from "@/lib/plans";
+import { ACTION_WEIGHT_NOTE, COSTS, PLANS } from "@/lib/plans";
 import type { Mode } from "@/lib/state";
 import type { View } from "@/lib/view";
 
@@ -19,6 +19,9 @@ export default function AccountPage() {
   const biz = state.business;
   const [busy, setBusy] = React.useState(false);
   const [wsBusy, setWsBusy] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
+  const [deleteText, setDeleteText] = React.useState("");
+  const [deletingAcc, setDeletingAcc] = React.useState(false);
   const [error, setError] = React.useState("");
 
   // Business manager settings form state
@@ -56,7 +59,7 @@ export default function AccountPage() {
     if (window.location.search.includes("upgraded")) void request<View>("/api/state?fresh=1").then(setState).catch(() => {});
   }, [setState]);
 
-  const parsedGoal = monthlyGoal.trim() ? Number(monthlyGoal) : undefined;
+  const parsedGoal = monthlyGoal.trim() && Number.isFinite(Number(monthlyGoal)) ? Math.round(Number(monthlyGoal)) : null;
   const dirty =
     name !== (biz?.name ?? "") ||
     pitch !== (biz?.pitch ?? "") ||
@@ -66,7 +69,7 @@ export default function AccountPage() {
     replyToEmail !== (biz?.replyToEmail ?? biz?.ownerEmail ?? "") ||
     paymentLink !== (biz?.paymentLink ?? "") ||
     bookingLink !== (biz?.bookingLink ?? "") ||
-    (parsedGoal ?? 0) !== (biz?.monthlyGoal ?? 0) ||
+    (parsedGoal ?? null) !== (biz?.monthlyGoal ?? null) ||
     mode !== state.mode ||
     currency !== state.currency;
 
@@ -111,6 +114,38 @@ export default function AccountPage() {
     }
   };
 
+  const exportJson = async () => {
+    setExporting(true);
+    setError("");
+    try {
+      const data = await request<Record<string, unknown>>("/api/action", { type: "exportAll" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "bullpen-export.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setExporting(false);
+  };
+
+  const deleteAccount = async () => {
+    if (deleteText.trim() !== "DELETE" || deletingAcc) return;
+    setDeletingAcc(true);
+    setError("");
+    try {
+      await request<{ ok: boolean }>("/api/action", { type: "deleteAccount", confirm: "DELETE" });
+      await import("@netlify/identity").then(({ logout }) => logout()).catch(() => {});
+      window.location.assign("/");
+    } catch (err) {
+      setError((err as Error).message);
+      setDeletingAcc(false);
+    }
+  };
+
   const logOut = async () => {
     await import("@netlify/identity").then(({ logout }) => logout()).catch(() => {});
     window.location.assign("/");
@@ -133,7 +168,14 @@ export default function AccountPage() {
           <p className="text-sm text-muted">{account.used} of {account.limit} AI actions used this month</p>
         </div>
         <div className="mt-4 h-px bg-line"><motion.div className="h-px bg-ink" initial={{ width: 0 }} animate={{ width: `${Math.min(100, (account.used / account.limit) * 100)}%` }} transition={{ duration: 1 }} /></div>
-        {!account.pro && <p className="mt-4 text-muted">Pro gives you {PLANS.pro.actions} AI actions a month for ${PLANS.pro.cents / 100}. Cancel any time.</p>}
+        <p className="mt-3 text-xs text-muted">{ACTION_WEIGHT_NOTE}</p>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted sm:grid-cols-4">
+          <span className="rounded border border-line px-2.5 py-1.5">Chat / drafts: <strong className="text-ink">{COSTS.chat}</strong></span>
+          <span className="rounded border border-line px-2.5 py-1.5">Buyer search / plan: <strong className="text-ink">{COSTS.find}</strong></span>
+          <span className="rounded border border-line px-2.5 py-1.5">Nightshift: <strong className="text-ink">{COSTS.nightshift}</strong></span>
+          <span className="rounded border border-line px-2.5 py-1.5">4-dept sprint: <strong className="text-ink">{COSTS.sprint}</strong></span>
+        </div>
+        {!account.pro && <p className="mt-4 text-muted">Pro gives you {PLANS.pro.actions} AI actions a month for ${PLANS.pro.cents / 100}, plus Daily Nightshift Autopilot, multiple business workspaces, custom domains, and badge-free websites. Cancel any time.</p>}
         <div className="mt-5 flex flex-wrap gap-2">
           {!account.pro && <button className="btn" disabled={busy || !account.paymentsOn} onClick={() => billing("checkout")}>Upgrade to Pro</button>}
           {account.billable && <button className="btn btn-quiet" disabled={busy} onClick={() => billing("portal")}>Manage billing</button>}
@@ -215,6 +257,9 @@ export default function AccountPage() {
             }}
           >
             <Plus className="h-3.5 w-3.5" /> New business
+            {!account.pro && (
+              <span className="ml-1 rounded border border-accent/40 px-1.5 py-0.5 text-[10px] font-medium text-accent">Pro</span>
+            )}
           </button>
         </div>
 
@@ -226,21 +271,38 @@ export default function AccountPage() {
                   <p className="truncate font-medium">{ws.name || "Untitled business"}</p>
                   <p className="text-xs text-muted">{ws.mode === "start" ? "Starting" : "Scaling"}</p>
                 </div>
-                {ws.active ? (
-                  <span className="text-xs text-accent">Active</span>
-                ) : (
-                  <button
-                    className="btn btn-quiet !px-3 !py-1.5 !text-xs"
-                    disabled={wsBusy}
-                    onClick={async () => {
-                      setWsBusy(true);
-                      await act({ type: "switchWorkspace", id: ws.id });
-                      setWsBusy(false);
-                    }}
-                  >
-                    Switch
-                  </button>
-                )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {ws.active ? (
+                    <span className="text-xs text-accent">Active</span>
+                  ) : (
+                    <button
+                      className="btn btn-quiet !px-3 !py-1.5 !text-xs"
+                      disabled={wsBusy}
+                      onClick={async () => {
+                        setWsBusy(true);
+                        await act({ type: "switchWorkspace", id: ws.id });
+                        setWsBusy(false);
+                      }}
+                    >
+                      Switch
+                    </button>
+                  )}
+                  {ws.id !== "default" && (
+                    <button
+                      className="btn btn-quiet !px-2.5 !py-1.5 !text-xs"
+                      aria-label={`Delete ${ws.name || "workspace"}`}
+                      disabled={wsBusy}
+                      onClick={async () => {
+                        if (!confirm(`Delete workspace "${ws.name || ws.id}" and release its live website and quotes? This cannot be undone.`)) return;
+                        setWsBusy(true);
+                        await act({ type: "deleteWorkspace", id: ws.id });
+                        setWsBusy(false);
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -248,8 +310,8 @@ export default function AccountPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="min-w-0 flex-1">
-            <p className="font-medium">Redo plan (keep customers &amp; quotes)</p>
-            <p className="mt-0.5 text-sm text-muted">Start fresh with a new goal or business angle without losing your CRM or sent quotes.</p>
+            <p className="font-medium">Redo plan (keep customers, chats &amp; quotes)</p>
+            <p className="mt-0.5 text-sm text-muted">Start fresh with a new goal or angle while keeping your CRM, quotes, chats, and past plan history.</p>
           </div>
           <button
             className="btn btn-quiet shrink-0"
@@ -261,23 +323,59 @@ export default function AccountPage() {
             Redo plan
           </button>
         </div>
+
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <div className="min-w-0 flex-1">
-            <p className="font-medium">Delete workspace</p>
-            <p className="mt-0.5 text-sm text-muted">Permanently deletes your plan, customers, quotes, chats, files and page. Does not cancel Pro.</p>
+            <p className="font-medium">Export all workspace data (JSON)</p>
+            <p className="mt-0.5 text-sm text-muted">Download your business profile, customers, quotes, website, tasks, and outbox as JSON.</p>
+          </div>
+          <button className="btn btn-quiet shrink-0" disabled={exporting} onClick={exportJson}>
+            <Download className="h-4 w-4" /> {exporting ? "Exporting…" : "Export JSON"}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Reset current workspace</p>
+            <p className="mt-0.5 text-sm text-muted">Clears this workspace&rsquo;s plan, customers, quotes, chats, files and page. Does not cancel Pro.</p>
           </div>
           <button
             className="btn btn-quiet shrink-0"
-            onClick={() => confirm("Delete your entire workspace (plan, customers, quotes, chats, files and page)? This cannot be undone. A paid plan is not cancelled by this.") && act({ type: "reset" })}
+            onClick={() => confirm("Reset this workspace (plan, customers, quotes, chats, files and page)? This cannot be undone.") && act({ type: "reset" })}
           >
-            Delete workspace
+            Reset workspace
           </button>
         </div>
       </motion.section>
 
-      <motion.section {...enter(3)} className="card flex flex-wrap items-center justify-between gap-3 p-6">
-        <p>Signed in on this device</p>
-        <button className="btn btn-quiet" onClick={logOut}>Log out</button>
+      <motion.section {...enter(3)} className="card space-y-4 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>Signed in on this device</p>
+          <button className="btn btn-quiet" onClick={logOut}>Log out</button>
+        </div>
+
+        <div className="border-t border-line pt-4">
+          <p className="font-medium">Delete account</p>
+          <p className="mt-0.5 text-sm text-muted">
+            Permanently deletes all workspaces, hosted pages, quotes, customers, outbox logs, and autopilot schedules. Cancel any active Pro subscription in Manage billing first.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              className="field !w-44"
+              aria-label="Type DELETE to confirm account deletion"
+              placeholder='Type "DELETE"'
+              value={deleteText}
+              onChange={(e) => setDeleteText(e.target.value)}
+            />
+            <button
+              className="btn btn-quiet"
+              disabled={deleteText.trim() !== "DELETE" || deletingAcc}
+              onClick={deleteAccount}
+            >
+              <Trash2 className="h-4 w-4" /> {deletingAcc ? "Deleting…" : "Delete account"}
+            </button>
+          </div>
+        </div>
       </motion.section>
     </div>
   );
